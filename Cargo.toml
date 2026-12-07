@@ -3,17 +3,31 @@ name = "windouze"
 version = "0.1.0"
 edition = "2024"
 
+
 [lib]
 name = "lib"
 path = "./src/lib/mod.rs"
 
 [dependencies]
+time = { version = "0.3", features = ["macros"] }
+strum = "0.28.0"
+strum_macros = "0.28.0"
+num_enum = "0.7.6"
+getset = "0.1.7"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0"
+quick-xml = { version = "0.42", features = ["serialize"] }
+
 directories = "6.0.0"
 isomage = "2.1.0"
 sha2 = "0.11.3"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-strum = "0.28.0"
-strum_macros = "0.28.0"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
+bitflags = "2.13.2"
+
+
+[dependencies.windows_api]
+package = "windows"
+version = "0.101"
+features = ["Win32_Foundation"]
