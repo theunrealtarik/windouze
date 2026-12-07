@@ -58,6 +58,50 @@ impl DISM {
         DISMSession::new(self, image_path, windows_directory, system_drive)
     }
 
+    pub fn mount_image(
+        &self,
+        image_file_path: impl AsRef<Path>,
+        mount_path: impl AsRef<Path>,
+        image_index: ImageIndex,
+        flags: ImageMountFlags,
+    ) -> Result<MountedDismImage<'_>> {
+        let image_file_path = image_file_path.as_ref().widen_path();
+        let mount_path = mount_path.as_ref().to_path_buf();
+        let wide_mount_path = mount_path.widen_path();
+
+        // SAFETY: Both path buffers remain alive for the call; optional event and callback pointers are null.
+        let handle = unsafe {
+            DismMountImage(
+                PCWSTR::from_raw(image_file_path.as_ptr()),
+                PCWSTR::from_raw(wide_mount_path.as_ptr()),
+                image_index.get(),
+                PCWSTR::null(),
+                DismImageIdentifier::Index,
+                flags.bits(),
+                HANDLE(std::ptr::null_mut()),
+                None,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle.is_err() {
+            return Err(DismError::MountImageFailed(handle));
+        }
+
+        Ok(MountedDismImage {
+            runtime: self,
+            mount_path,
+            mounted: true,
+        })
+    }
+
+    pub fn unmount_image(
+        &mut self,
+        mount_path: impl AsRef<Path>,
+        action: ImageUnmountAction,
+    ) -> Result<()> {
+        unmount_image_at(mount_path.as_ref(), action)
+    }
+
     pub fn get_mounted_image_info(&self) -> Result<Vec<MountedImage>> {
         let mut raw_info = std::ptr::null_mut::<DismMountedImageInfoRaw>();
         let mut raw_count = 0;
@@ -132,33 +176,50 @@ impl DISM {
     }
 }
 
-#[derive(Debug)]
-pub struct DISM {
-    _initialized: (),
-}
+impl MountedDismImage<'_> {
+    pub fn mount_path(&self) -> &Path {
+        &self.mount_path
+    }
 
-#[derive(Debug)]
-pub struct MountedImage {
-    pub mount_path: PathBuf,
-    pub image_path: PathBuf,
-    pub index: ImageIndex,
-    pub mode: MountMode,
-    pub status: MountStatus,
-}
+    pub fn start_session(
+        &self,
+        windows_directory: Option<&Path>,
+        system_drive: Option<&Path>,
+    ) -> Result<DISMSession<'_>> {
+        self.runtime
+            .start_session(&self.mount_path, windows_directory, system_drive)
+    }
 
-impl MountedImage {
-    pub fn unmount(&self) -> Result<()> {
-        unmount_image(&self.mount_path, 0)
+    pub fn unmount(&mut self, action: ImageUnmountAction) -> Result<()> {
+        if !self.mounted {
+            return Err(DismError::ImageAlreadyUnmounted);
+        }
+        // A failed call can leave mount state uncertain; do not make Drop retry it.
+        self.mounted = false;
+        unmount_image_at(&self.mount_path, action)
     }
 }
 
-pub fn unmount_image(mount_path: impl AsRef<Path>, flags: u32) -> Result<()> {
-    let mount_path = mount_path.as_ref().widen_path();
-    // SAFETY: The mount-path buffer outlives the call; no optional pointers are supplied.
+impl Drop for MountedDismImage<'_> {
+    fn drop(&mut self) {
+        if self.mounted
+            && let Err(error) = unmount_image_at(&self.mount_path, ImageUnmountAction::Discard)
+        {
+            eprintln!(
+                "Failed to discard and unmount image at {}: {error}",
+                self.mount_path.display()
+            );
+        }
+    }
+}
+
+fn unmount_image_at(mount_path: &Path, action: ImageUnmountAction) -> Result<()> {
+    let mount_path = mount_path.widen_path();
+    // SAFETY: The mount-path buffer remains alive for the call; optional event and callback pointers are null.
     let handle = unsafe {
         DismUnmountImage(
             PCWSTR::from_raw(mount_path.as_ptr()),
-            flags,
+            action.flags(),
             HANDLE(std::ptr::null_mut()),
             None,
             std::ptr::null_mut(),
@@ -168,6 +229,27 @@ pub fn unmount_image(mount_path: impl AsRef<Path>, flags: u32) -> Result<()> {
         return Err(DismError::UnmountImageFailed(handle));
     }
     Ok(())
+}
+
+#[derive(Debug)]
+pub struct DISM {
+    _initialized: (),
+}
+
+#[derive(Debug)]
+pub struct MountedDismImage<'runtime> {
+    runtime: &'runtime DISM,
+    mount_path: PathBuf,
+    mounted: bool,
+}
+
+#[derive(Debug)]
+pub struct MountedImage {
+    pub mount_path: PathBuf,
+    pub image_path: PathBuf,
+    pub index: ImageIndex,
+    pub mode: MountMode,
+    pub status: MountStatus,
 }
 
 #[derive(Debug, Clone, getset::Getters)]
@@ -302,6 +384,41 @@ pub enum DismLogLevel {
     Errors = 0,
     ErrorsAndWarnings = 1,
     ErrorsWarningsAndInfo = 2,
+}
+
+bitflags::bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ImageMountFlags: u32 {
+        const READ_WRITE = DISM_MOUNT_READWRITE;
+        const READ_ONLY = DISM_MOUNT_READONLY;
+        const OPTIMIZE = DISM_MOUNT_OPTIMIZE;
+        const CHECK_INTEGRITY = DISM_MOUNT_CHECK_INTEGRITY;
+        const SUPPORT_EA = DISM_MOUNT_SUPPORT_EA;
+    }
+}
+
+bitflags::bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ImageCommitFlags: u32 {
+        const GENERATE_INTEGRITY = DISM_COMMIT_GENERATE_INTEGRITY;
+        const APPEND = DISM_COMMIT_APPEND;
+        const SUPPORT_EA = DISM_COMMIT_SUPPORT_EA;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageUnmountAction {
+    Commit,
+    Discard,
+}
+
+impl ImageUnmountAction {
+    fn flags(self) -> u32 {
+        match self {
+            Self::Commit => DISM_COMMIT_IMAGE,
+            Self::Discard => DISM_DISCARD_IMAGE,
+        }
+    }
 }
 
 #[repr(i32)]

@@ -1,21 +1,61 @@
+use std::{io, path::PathBuf};
+
 use lib::dism::runtime::DISM;
-use lib::dism::runtime::DismLogLevel::ErrorsWarningsAndInfo;
-
-use lib::wim::{MountFlags, Wim, WimAccess};
-
-static TESTING_INSTALL_IMAGE: &str = "Y:\\Code\\windouze\\.iso\\extracted\\sources\\install.wim";
-static TESTING_MOUNT_PATH: &str = "Y:\\Code\\windouze\\.iso\\mount";
+use lib::dism::runtime::{
+    DismLogLevel::ErrorsWarningsAndInfo, ImageCommitFlags, ImageMountFlags, ImageUnmountAction,
+};
+use lib::types::ImageIndex;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mount_path = tempfile::tempdir_in(TESTING_MOUNT_PATH)?;
+    let mut args = std::env::args_os().skip(1);
+    let image_path = args.next().map(PathBuf::from).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: windouze <image-file.wim> <empty-mount-directory> [image-index]",
+        )
+    })?;
+    let mount_path = args.next().map(PathBuf::from).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: windouze <image-file.wim> <empty-mount-directory> [image-index]",
+        )
+    })?;
+    let image_index = args
+        .next()
+        .map(|value| value.to_string_lossy().parse::<u32>())
+        .transpose()?
+        .unwrap_or(1);
+    if image_index == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "image index must be greater than zero",
+        )
+        .into());
+    }
 
-    let dism_runtime = DISM::initialize(ErrorsWarningsAndInfo, None, None)?;
-    let install_wim = Wim::open(&TESTING_INSTALL_IMAGE, WimAccess::MOUNT | WimAccess::READ)?;
-    let img = install_wim.mount_image(6, mount_path, MountFlags::READ_ONLY)?;
+    std::fs::create_dir_all(&mount_path)?;
+    let mut mount_contents = std::fs::read_dir(&mount_path)?;
+    if mount_contents.next().transpose()?.is_some() {
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "mount directory must be empty").into(),
+        );
+    }
 
-    let session = dism_runtime.start_session(img.mount_path(), None, None)?;
+    let runtime = DISM::initialize(ErrorsWarningsAndInfo, None, None)?;
+    let mut mounted = runtime.mount_image(
+        &image_path,
+        &mount_path,
+        ImageIndex::new(image_index),
+        ImageMountFlags::READ_WRITE,
+    )?;
 
-    println!("{:#?}", session);
+    {
+        let session = mounted.start_session(None, None)?;
+        session.commit_image(ImageCommitFlags::empty())?;
+    }
+
+    // The session has already committed; discard on unmount to avoid a second commit.
+    mounted.unmount(ImageUnmountAction::Discard)?;
 
     Ok(())
 }

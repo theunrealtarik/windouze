@@ -13,7 +13,7 @@ use crate::dism::sys::{
 use crate::macros::*;
 
 use super::error::*;
-use super::runtime::DISM;
+use super::runtime::{DISM, ImageCommitFlags};
 use super::sys::{DismCloseSession, DismDelete, DismOpenSession};
 use crate::{
     dism::sys::{
@@ -610,12 +610,12 @@ impl<'runtime> DISMSession<'runtime> {
         Ok(())
     }
 
-    pub fn commit_image(&self, flags: u32) -> Result<()> {
+    pub fn commit_image(&self, flags: ImageCommitFlags) -> Result<()> {
         // SAFETY: No optional pointers are supplied; the session ID is owned by this open session.
         let handle = unsafe {
             DismCommitImage(
                 self.id,
-                flags,
+                flags.bits(),
                 HANDLE(std::ptr::null_mut()),
                 None,
                 std::ptr::null_mut(),

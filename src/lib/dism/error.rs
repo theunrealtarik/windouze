@@ -14,6 +14,8 @@ pub enum DismError {
     MountImageFailed(HRESULT),
     #[error("failed to unmount image: {0}")]
     UnmountImageFailed(HRESULT),
+    #[error("image has already been unmounted")]
+    ImageAlreadyUnmounted,
     #[error("Failed to open DISM session: {0}")]
     SessionOpenFailed(HRESULT),
     #[error("Failed to close DISM session: {0}")]

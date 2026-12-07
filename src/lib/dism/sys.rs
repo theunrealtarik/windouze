@@ -36,6 +36,18 @@ unsafe extern "system" {
 
     pub(super) fn DismCloseSession(session: u32) -> HRESULT;
 
+    pub(super) fn DismMountImage(
+        image_file_path: PCWSTR,
+        mount_path: PCWSTR,
+        image_index: u32,
+        image_name: PCWSTR,
+        image_identifier: DismImageIdentifier,
+        flags: u32,
+        cancel_event: HANDLE,
+        progress: DismProgressCallback,
+        user_data: PVOID,
+    ) -> HRESULT;
+
     pub(super) fn DismGetPackages(
         session: u32,
         package: *mut *mut DismPackageRaw,
@@ -393,6 +405,27 @@ pub(super) struct DismMountedImageInfoRaw {
 
 type DismProgressCallback =
     Option<unsafe extern "system" fn(current: u32, total: u32, user_data: *mut c_void)>;
+
+#[repr(i32)]
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DismImageIdentifier {
+    Index = 0,
+    Name = 1,
+    None = 2,
+}
+
+pub(super) const DISM_MOUNT_READWRITE: u32 = 0x0000_0000;
+pub(super) const DISM_MOUNT_READONLY: u32 = 0x0000_0001;
+pub(super) const DISM_MOUNT_OPTIMIZE: u32 = 0x0000_0002;
+pub(super) const DISM_MOUNT_CHECK_INTEGRITY: u32 = 0x0000_0004;
+pub(super) const DISM_MOUNT_SUPPORT_EA: u32 = 0x0000_0008;
+
+pub(super) const DISM_COMMIT_IMAGE: u32 = 0x0000_0000;
+pub(super) const DISM_DISCARD_IMAGE: u32 = 0x0000_0001;
+pub(super) const DISM_COMMIT_GENERATE_INTEGRITY: u32 = 0x0001_0000;
+pub(super) const DISM_COMMIT_APPEND: u32 = 0x0002_0000;
+pub(super) const DISM_COMMIT_SUPPORT_EA: u32 = 0x0004_0000;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
