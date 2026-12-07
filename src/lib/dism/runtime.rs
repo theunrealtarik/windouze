@@ -1,37 +1,15 @@
 use super::error::*;
 use super::sys::*;
+use crate::dism::session::DISMSession;
+use crate::macros::*;
 use crate::types::*;
 
 use std::path::{Path, PathBuf};
+use std::ptr::addr_of;
 
 use windows_api::Win32::Foundation::S_OK;
 
-type Result<T> = std::result::Result<T, DismError>;
-
-#[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DismLogLevel {
-    Errors = 0,
-    ErrorsAndWarnings = 1,
-    ErrorsWarningsAndInfo = 2,
-}
-
-struct DismArray<T>(*mut T);
-
-impl<T> Drop for DismArray<T> {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                let _ = DismDelete(self.0 as *mut core::ffi::c_void);
-            };
-        }
-    }
-}
-
 // dism
-#[derive(Debug)]
-pub struct DISM;
-
 impl Drop for DISM {
     fn drop(&mut self) {
         unsafe {
@@ -42,45 +20,49 @@ impl Drop for DISM {
 
 impl DISM {
     pub fn new() -> Result<Self> {
-        todo!()
+        Self::initialize(DismLogLevel::ErrorsWarningsAndInfo, None, None)
     }
 
     pub fn initialize(
         log_level: DismLogLevel,
         log_file_path: Option<&Path>,
         scratch_dir: Option<&Path>,
-    ) -> Result<()> {
-        if unsafe {
+    ) -> Result<Self> {
+        let log_file_path = log_file_path.map(|path| path.widen_path());
+        let scratch_dir = scratch_dir.map(|path| path.widen_path());
+        // SAFETY: Optional path buffers remain alive for the duration of the call.
+        let handle = unsafe {
             DismInitialize(
                 log_level as i32,
-                match &log_file_path {
-                    Some(p) => {
-                        let this = p.widen_path();
-                        PCWSTR(this.as_ptr())
-                    }
-                    None => PCWSTR::null(),
-                },
-                match &scratch_dir {
-                    Some(p) => {
-                        let this = p.widen_path();
-                        PCWSTR(this.as_ptr())
-                    }
-                    None => PCWSTR::null(),
-                },
+                log_file_path
+                    .as_ref()
+                    .map_or(PCWSTR::null(), |path| PCWSTR::from_raw(path.as_ptr())),
+                scratch_dir
+                    .as_ref()
+                    .map_or(PCWSTR::null(), |path| PCWSTR::from_raw(path.as_ptr())),
             )
-        }
-        .is_err()
-        {
+        };
+        if handle.is_err() {
             return Err(DismError::InitializeFailed(std::io::Error::last_os_error()));
         }
 
-        Ok(())
+        Ok(Self { _initialized: () })
+    }
+
+    pub fn start_session(
+        &self,
+        image_path: impl AsRef<Path>,
+        windows_directory: Option<&Path>,
+        system_drive: Option<&Path>,
+    ) -> Result<DISMSession<'_>> {
+        DISMSession::new(self, image_path, windows_directory, system_drive)
     }
 
     pub fn get_mounted_image_info(&self) -> Result<Vec<MountedImage>> {
         let mut raw_info = std::ptr::null_mut::<DismMountedImageInfoRaw>();
         let mut raw_count = 0;
 
+        // SAFETY: Output pointers refer to local variables initialized for the DISM call.
         let handle = unsafe { DismGetMountedImageInfo(&mut raw_info, &mut raw_count) };
         let _guard = DismArray(raw_info);
 
@@ -88,43 +70,71 @@ impl DISM {
             return Err(DismError::GetMountedImageInfoFailed(handle));
         }
 
-        if raw_info.is_null() || raw_count == 0 {
+        if raw_count == 0 {
             return Ok(Vec::new());
         }
+        if raw_info.is_null() {
+            return Err(DismError::InvalidDismOutput("mounted image array"));
+        }
 
+        // SAFETY: DISM returned a non-null allocation containing `raw_count` entries.
         let entries = unsafe { std::slice::from_raw_parts(raw_info, raw_count as usize) };
         entries
             .iter()
             .map(|e| {
-                let mount_path = e.mount_path;
-                let image_path = e.image_file_path;
+                let mount_path = read_raw_field!(e, mount_path);
+                let image_path = read_raw_field!(e, image_file_path);
                 Ok(MountedImage {
-                    image_path: PathBuf::from(unsafe { mount_path.to_string()? }),
-                    mount_path: PathBuf::from(unsafe { image_path.to_string()? }),
-                    index: e.image_index.into(),
-                    mode: e.mount_mode.into(),
-                    status: e.mount_status.into(),
+                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped.
+                    mount_path: PathBuf::from(unsafe { mount_path.to_string()? }),
+                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped.
+                    image_path: PathBuf::from(unsafe { image_path.to_string()? }),
+                    index: read_raw_field!(e, image_index).into(),
+                    mode: MountMode::from(read_raw_field!(e, mount_mode)),
+                    status: MountStatus::from(read_raw_field!(e, mount_status)),
                 })
             })
             .collect::<Result<Vec<_>>>()
     }
+
+    pub fn get_image_info(&self, image_file_path: impl AsRef<Path>) -> Result<Vec<ImageInfo>> {
+        let image_file_path = image_file_path.as_ref().widen_path();
+        let mut image_info = std::ptr::null_mut();
+        let mut count = 0;
+        // SAFETY: The input path outlives the call, and output pointers refer to local variables.
+        let handle = unsafe {
+            DismGetImageInfo(
+                PCWSTR::from_raw(image_file_path.as_ptr()),
+                &mut image_info,
+                &mut count,
+            )
+        };
+        let _guard = DismArray(image_info);
+
+        if handle.is_err() {
+            return Err(DismError::GetImageInfoFailed(handle));
+        }
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        if image_info.is_null() {
+            return Err(DismError::InvalidDismOutput("image info array"));
+        }
+
+        // SAFETY: DISM returned a non-null allocation containing `count` image-info entries.
+        unsafe { std::slice::from_raw_parts(image_info, count as usize) }
+            .iter()
+            .map(|raw| {
+                // SAFETY: Each element is initialized DISM-owned memory.
+                ImageInfo::try_from(unsafe { std::ptr::read_unaligned(raw) })
+            })
+            .collect()
+    }
 }
 
-#[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::FromPrimitive)]
-pub enum MountMode {
-    ReadOnly = 0,
-    #[num_enum(default)]
-    ReadWrite = 1,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::IntoPrimitive, num_enum::FromPrimitive)]
-#[repr(i32)]
-pub enum MountStatus {
-    Ok = 0,
-    NeedsRemount = 1,
-    #[default]
-    Invalid = 2,
+#[derive(Debug)]
+pub struct DISM {
+    _initialized: (),
 }
 
 #[derive(Debug)]
@@ -138,18 +148,193 @@ pub struct MountedImage {
 
 impl MountedImage {
     pub fn unmount(&self) -> Result<()> {
-        let handle = unsafe {
-            DismUnmountImage(
-                PCWSTR::from_raw(self.mount_path.widen_path().as_ptr()),
-                0,
-                HANDLE(std::ptr::null_mut()),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        if handle != S_OK {
-            return Err(DismError::UnmountImageFailed(handle));
-        }
-        Ok(())
+        unmount_image(&self.mount_path, 0)
     }
+}
+
+pub fn unmount_image(mount_path: impl AsRef<Path>, flags: u32) -> Result<()> {
+    let mount_path = mount_path.as_ref().widen_path();
+    // SAFETY: The mount-path buffer outlives the call; no optional pointers are supplied.
+    let handle = unsafe {
+        DismUnmountImage(
+            PCWSTR::from_raw(mount_path.as_ptr()),
+            flags,
+            HANDLE(std::ptr::null_mut()),
+            None,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle.is_err() {
+        return Err(DismError::UnmountImageFailed(handle));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, getset::Getters)]
+pub struct ImageInfo {
+    pub image_type: ImageType,
+    pub image_index: ImageIndex,
+    pub image_name: String,
+    pub image_description: String,
+    pub image_size: u64,
+    pub architecture: u32,
+    pub product_name: String,
+    pub edition_id: String,
+    pub installation_type: String,
+    pub hal: String,
+    pub product_type: String,
+    pub product_suite: String,
+    pub major_version: u32,
+    pub minor_version: u32,
+    pub build: u32,
+    pub sp_build: u32,
+    pub sp_level: u32,
+    pub bootable: ImageBootable,
+    pub system_root: String,
+    pub languages: Vec<String>,
+    pub default_language_index: u32,
+    pub customized_info: Option<WimCustomizedInfo>,
+}
+
+impl TryFrom<DismImageInfoRaw> for ImageInfo {
+    type Error = DismError;
+
+    fn try_from(raw: DismImageInfoRaw) -> std::result::Result<Self, Self::Error> {
+        let language = read_raw_field!(raw, language);
+        let language_count = read_raw_field!(raw, language_count);
+        let customized_info = read_raw_field!(raw, customized_info);
+        let languages = if language_count == 0 {
+            Vec::new()
+        } else if language.is_null() {
+            return Err(DismError::InvalidDismOutput("image language array"));
+        } else {
+            // SAFETY: The language array belongs to the DISM-owned image-info allocation.
+            unsafe { std::slice::from_raw_parts(language, language_count as usize) }
+                .iter()
+                .map(|language| {
+                    // SAFETY: Each language string remains valid until the caller frees the root allocation.
+                    unsafe {
+                        addr_of!(language.value)
+                            .read_unaligned()
+                            .to_string()
+                            .map_err(DismError::from)
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?
+        };
+        let customized_info = if customized_info.is_null() {
+            None
+        } else {
+            // SAFETY: The optional customized-info record is nested in the DISM-owned image-info allocation.
+            Some(WimCustomizedInfo::try_from(unsafe {
+                customized_info.read_unaligned()
+            })?)
+        };
+
+        Ok(Self {
+            image_type: ImageType::from(read_raw_field!(raw, image_type)),
+            image_index: read_raw_field!(raw, image_index).into(),
+            image_name: read_string!(raw, image_name),
+            image_description: read_string!(raw, image_description),
+            image_size: read_raw_field!(raw, image_size),
+            architecture: read_raw_field!(raw, architecture),
+            product_name: read_string!(raw, product_name),
+            edition_id: read_string!(raw, edition_id),
+            installation_type: read_string!(raw, installation_type),
+            hal: read_string!(raw, hal),
+            product_type: read_string!(raw, product_type),
+            product_suite: read_string!(raw, product_suite),
+            major_version: read_raw_field!(raw, major_version),
+            minor_version: read_raw_field!(raw, minor_version),
+            build: read_raw_field!(raw, build),
+            sp_build: read_raw_field!(raw, sp_build),
+            sp_level: read_raw_field!(raw, sp_level),
+            bootable: ImageBootable::from(read_raw_field!(raw, bootable)),
+            system_root: read_string!(raw, system_root),
+            languages,
+            default_language_index: read_raw_field!(raw, default_language_index),
+            customized_info,
+        })
+    }
+}
+
+#[derive(Debug, Clone, getset::Getters)]
+pub struct WimCustomizedInfo {
+    pub size: u32,
+    pub directory_count: u32,
+    pub file_count: u32,
+    pub created_time: Option<time::PlainDateTime>,
+    pub modified_time: Option<time::PlainDateTime>,
+}
+
+impl TryFrom<DismWimCustomizedInfoRaw> for WimCustomizedInfo {
+    type Error = DismError;
+
+    fn try_from(raw: DismWimCustomizedInfoRaw) -> std::result::Result<Self, Self::Error> {
+        Ok(Self {
+            size: read_raw_field!(raw, size),
+            directory_count: read_raw_field!(raw, directory_count),
+            file_count: read_raw_field!(raw, file_count),
+            created_time: read_raw_field!(raw, created_time).try_into()?,
+            modified_time: read_raw_field!(raw, modified_time).try_into()?,
+        })
+    }
+}
+
+struct DismArray<T>(*mut T);
+
+impl<T> Drop for DismArray<T> {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: This pointer came from a DISM API output allocation and is freed exactly once.
+            unsafe {
+                let _ = DismDelete(self.0 as *mut core::ffi::c_void);
+            };
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, DismError>;
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DismLogLevel {
+    Errors = 0,
+    ErrorsAndWarnings = 1,
+    ErrorsWarningsAndInfo = 2,
+}
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::FromPrimitive)]
+pub enum MountMode {
+    #[num_enum(default)]
+    ReadWrite = 0,
+    ReadOnly = 1,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::IntoPrimitive, num_enum::FromPrimitive)]
+#[repr(i32)]
+pub enum MountStatus {
+    Ok = 0,
+    NeedsRemount = 1,
+    #[default]
+    Invalid = 2,
+}
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::FromPrimitive)]
+pub enum ImageType {
+    #[num_enum(default)]
+    Unsupported = -1,
+    Wim = 0,
+    Vhd = 1,
+}
+
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::FromPrimitive)]
+pub enum ImageBootable {
+    Yes = 0,
+    No = 1,
+    #[num_enum(default)]
+    Unknown = 2,
 }
