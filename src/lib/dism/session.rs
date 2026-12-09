@@ -3,13 +3,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::addr_of;
 use time::PlainDateTime;
 
-use crate::dism::sys::{
-    DismAddCapability, DismAddDriver, DismAddPackage, DismApplyUnattend, DismCommitImage,
-    DismDisableFeature, DismEnableFeature, DismGetCapabilities, DismGetCapabilityInfo,
-    DismGetDriverInfo, DismGetDrivers, DismGetFeatureInfo, DismGetFeatureParent, DismGetFeatures,
-    DismGetPackageInfo, DismPackageIdentifier, DismRemoveCapability, DismRemoveDriver,
-    DismRemovePackage, DismRestoreImageHealth,
-};
+use crate::dism::sys::*;
 use crate::macros::*;
 
 use super::error::*;
@@ -54,7 +48,7 @@ impl<'runtime> DISMSession<'runtime> {
         if handle.is_ok() {
             Ok(Self {
                 id: session,
-                state: DismSessionState::Open,
+                state: SessionState::Open,
                 _runtime: PhantomData,
             })
         } else {
@@ -63,7 +57,7 @@ impl<'runtime> DISMSession<'runtime> {
     }
 
     pub fn get_package_info(&self, pkg_identifier: PackageIdentifier) -> Result<PackageInfo> {
-        let mut pkg_info_ptr: *mut DismPackageInfoRaw = std::ptr::null_mut();
+        let mut package_info: *mut DismPackageInfoRaw = std::ptr::null_mut();
 
         // SAFETY: Input identifier buffers outlive the call, and the output pointer is local.
         let handle = unsafe {
@@ -77,42 +71,44 @@ impl<'runtime> DISMSession<'runtime> {
                     PackageIdentifier::Path(path) => PCWSTR::from_raw(path.widen_path().as_ptr()),
                 },
                 pkg_identifier.into(),
-                &mut pkg_info_ptr,
+                &mut package_info,
             )
         };
-        let _guard = DismAllocation(pkg_info_ptr.cast());
+        let _guard = DismAllocation(package_info.cast());
 
         if handle.is_err() {
             return Err(DismError::GetPackageInfoFailed(handle));
         }
 
-        if pkg_info_ptr.is_null() {
+        if package_info.is_null() {
             return Err(DismError::InvalidDismOutput("package info"));
         }
 
         // SAFETY: DISM returned a non-null allocation containing one initialized package-info entry.
-        PackageInfo::try_from(unsafe { pkg_info_ptr.read_unaligned() })
+        PackageInfo::try_from(unsafe { package_info.read_unaligned() })
     }
 
     pub fn get_packages(&self) -> Result<Vec<Package>> {
-        let mut package: *mut DismPackageRaw = std::ptr::null_mut();
+        let mut packages: *mut DismPackageRaw = std::ptr::null_mut();
         let mut count: u32 = 0;
 
         // SAFETY: Output pointers refer to local variables initialized for the DISM call.
-        let handle = unsafe { DismGetPackages(self.id, &mut package, &mut count) };
-        let _guard = DismAllocation(package.cast());
+        let handle = unsafe { DismGetPackages(self.id, &mut packages, &mut count) };
+        let _guard = DismAllocation(packages.cast());
         if handle.is_err() {
             return Err(DismError::GetPackagesFailed(handle));
         }
+
         if count == 0 {
             return Ok(Vec::new());
         }
-        if package.is_null() {
+
+        if packages.is_null() {
             return Err(DismError::InvalidDismOutput("package array"));
         }
 
         // SAFETY: DISM returned a non-null allocation containing `count` package entries.
-        let entries = unsafe { std::slice::from_raw_parts(package, count as usize) };
+        let entries = unsafe { std::slice::from_raw_parts(packages, count as usize) };
         let packages = entries
             .iter()
             .map(|e| Package::try_from(*e))
@@ -143,9 +139,11 @@ impl<'runtime> DISMSession<'runtime> {
         if handle.is_err() {
             return Err(DismError::GetFeaturesFailed(handle));
         }
+
         if count == 0 {
             return Ok(Vec::new());
         }
+
         if features.is_null() {
             return Err(DismError::InvalidDismOutput("feature array"));
         }
@@ -186,6 +184,7 @@ impl<'runtime> DISMSession<'runtime> {
         if handle.is_err() {
             return Err(DismError::GetFeatureInfoFailed(handle));
         }
+
         if feature_info.is_null() {
             return Err(DismError::InvalidDismOutput("feature info"));
         }
@@ -207,7 +206,7 @@ impl<'runtime> DISMSession<'runtime> {
             DismGetFeatureParent(
                 self.id,
                 PCWSTR::from_raw(feature_name.as_ptr()),
-                match pkg_identifier.clone() {
+                match &pkg_identifier {
                     PackageIdentifier::NotSpecified => PCWSTR::null(),
                     PackageIdentifier::Name(name) => PCWSTR::from_raw(HSTRING::from(name).as_ptr()),
                     PackageIdentifier::Path(path) => PCWSTR::from_raw(path.widen_path().as_ptr()),
@@ -217,14 +216,17 @@ impl<'runtime> DISMSession<'runtime> {
                 &mut count,
             )
         };
+
         let _guard = DismAllocation(features.cast());
 
         if handle.is_err() {
             return Err(DismError::GetFeatureParentFailed(handle));
         }
+
         if count == 0 {
             return Ok(Vec::new());
         }
+
         if features.is_null() {
             return Err(DismError::InvalidDismOutput("feature parent array"));
         }
@@ -261,9 +263,11 @@ impl<'runtime> DISMSession<'runtime> {
                 std::ptr::null_mut(),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::DisableFeatureFailed(handle));
         }
+
         Ok(())
     }
 
@@ -309,9 +313,11 @@ impl<'runtime> DISMSession<'runtime> {
                 std::ptr::null_mut(),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::EnableFeatureFailed(handle));
         }
+
         Ok(())
     }
 
@@ -353,6 +359,7 @@ impl<'runtime> DISMSession<'runtime> {
         if handle.is_err() {
             return Err(DismError::GetCapabilityInfoFailed(handle));
         }
+
         if info.is_null() {
             return Err(DismError::InvalidDismOutput("capability info"));
         }
@@ -412,9 +419,11 @@ impl<'runtime> DISMSession<'runtime> {
                 std::ptr::null_mut(),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::AddCapabilityFailed(handle));
         }
+
         Ok(())
     }
 
@@ -435,9 +444,11 @@ impl<'runtime> DISMSession<'runtime> {
         if handle.is_err() {
             return Err(DismError::GetDriversFailed(handle));
         }
+
         if count == 0 {
             return Ok(Vec::new());
         }
+
         if driver_packages.is_null() {
             return Err(DismError::InvalidDismOutput("driver package array"));
         }
@@ -456,7 +467,7 @@ impl<'runtime> DISMSession<'runtime> {
         let driver_path = driver_path.as_ref().widen_path();
         let mut drivers = std::ptr::null_mut();
         let mut count = 0;
-        let mut driver_package = std::ptr::null_mut();
+        let mut driver_package = std::ptr::null_mut::<DismDriverPackageRaw>();
         // SAFETY: The input path outlives the call, and output pointers refer to local variables.
         let handle = unsafe {
             DismGetDriverInfo(
@@ -467,12 +478,14 @@ impl<'runtime> DISMSession<'runtime> {
                 &mut driver_package,
             )
         };
+
         let _drivers_guard = DismAllocation(drivers.cast());
         let _package_guard = DismAllocation(driver_package.cast());
 
         if handle.is_err() {
             return Err(DismError::GetDriverInfoFailed(handle));
         }
+
         if count > 0 && drivers.is_null() {
             return Err(DismError::InvalidDismOutput("driver info array"));
         }
@@ -525,35 +538,26 @@ impl<'runtime> DISMSession<'runtime> {
                 BOOL::from(force_unsigned),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::AddDriverFailed(handle));
         }
+
         Ok(())
     }
 
     pub fn remove_package(&self, pkg_identifier: PackageIdentifier) -> Result<()> {
-        let (package_identifier, package_name, package_path) = match pkg_identifier {
-            PackageIdentifier::NotSpecified => {
-                return Err(DismError::PackageIdentifierRequired);
-            }
-            PackageIdentifier::Name(name) => {
-                (DismPackageIdentifier::Name, Some(HSTRING::from(name)), None)
-            }
-            PackageIdentifier::Path(path) => {
-                (DismPackageIdentifier::Path, None, Some(path.widen_path()))
-            }
+        let identifier = match &pkg_identifier {
+            PackageIdentifier::NotSpecified => return Err(DismError::PackageIdentifierRequired),
+            PackageIdentifier::Name(name) => PCWSTR::from_raw(HSTRING::from(name).as_ptr()),
+            PackageIdentifier::Path(path_buf) => PCWSTR::from_raw(path_buf.widen_path().as_ptr()),
         };
-        let identifier = match (&package_name, &package_path) {
-            (Some(name), _) => PCWSTR::from_raw(name.as_ptr()),
-            (_, Some(path)) => PCWSTR::from_raw(path.as_ptr()),
-            _ => return Err(DismError::PackageIdentifierRequired),
-        };
-        // SAFETY: The identifier buffer remains alive for the call.
+
         let handle = unsafe {
             DismRemovePackage(
                 self.id,
                 identifier,
-                package_identifier,
+                pkg_identifier.into(),
                 HANDLE(std::ptr::null_mut()),
                 None,
                 std::ptr::null_mut(),
@@ -572,7 +576,6 @@ impl<'runtime> DISMSession<'runtime> {
         prevent_pending: bool,
     ) -> Result<()> {
         let package_path = package_path.as_ref().widen_path();
-        // SAFETY: The input path buffer outlives the call.
         let handle = unsafe {
             DismAddPackage(
                 self.id,
@@ -584,9 +587,11 @@ impl<'runtime> DISMSession<'runtime> {
                 std::ptr::null_mut(),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::AddPackageFailed(handle));
         }
+
         Ok(())
     }
 
@@ -596,7 +601,6 @@ impl<'runtime> DISMSession<'runtime> {
         single_session: bool,
     ) -> Result<()> {
         let unattend_file = unattend_file.as_ref().widen_path();
-        // SAFETY: The answer-file path buffer outlives the call.
         let handle = unsafe {
             DismApplyUnattend(
                 self.id,
@@ -604,6 +608,7 @@ impl<'runtime> DISMSession<'runtime> {
                 BOOL::from(single_session),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::ApplyUnattendFailed(handle));
         }
@@ -611,7 +616,6 @@ impl<'runtime> DISMSession<'runtime> {
     }
 
     pub fn commit_image(&self, flags: ImageCommitFlags) -> Result<()> {
-        // SAFETY: No optional pointers are supplied; the session ID is owned by this open session.
         let handle = unsafe {
             DismCommitImage(
                 self.id,
@@ -637,7 +641,7 @@ impl<'runtime> DISMSession<'runtime> {
             .map(|path| PCWSTR::from_raw(path.as_ptr()))
             .collect::<Vec<_>>();
         let source_path_count = u32::try_from(source_path_pointers.len())?;
-        // SAFETY: The source-path buffers and pointer array remain alive for the call.
+
         let handle = unsafe {
             DismRestoreImageHealth(
                 self.id,
@@ -671,7 +675,7 @@ impl Drop for DISMSession<'_> {
 #[derive(Debug, getset::Getters)]
 pub struct DISMSession<'runtime> {
     id: u32,
-    state: DismSessionState,
+    state: SessionState,
     // This borrow prevents DISM from being dropped before this session closes.
     _runtime: PhantomData<&'runtime DISM>,
 }
@@ -794,7 +798,7 @@ impl TryFrom<DismCapabilityRaw> for Capability {
     fn try_from(raw: DismCapabilityRaw) -> std::result::Result<Self, Self::Error> {
         Ok(Self {
             // SAFETY: This string belongs to the DISM allocation guarded by the caller.
-            name: unsafe { addr_of!(raw.name).read_unaligned().to_string()? },
+            name: read_string!(raw, name),
             state: FeatureState::from(read_raw_field!(raw, state)),
         })
     }
@@ -821,9 +825,8 @@ impl TryFrom<DismFeatureRaw> for Feature {
     fn try_from(raw: DismFeatureRaw) -> std::result::Result<Self, Self::Error> {
         Ok(Self {
             // SAFETY: These strings are owned by the DISM allocation guarded by the caller.
-            name: unsafe { addr_of!(raw.feature_name).read_unaligned().to_string()? },
-            // SAFETY: The state field is initialized in the DISM-owned feature entry.
-            state: FeatureState::from(unsafe { addr_of!(raw.state).read_unaligned() }),
+            name: read_string!(raw, feature_name),
+            state: FeatureState::from(read_field!(raw, state)),
         })
     }
 }
@@ -844,13 +847,10 @@ impl TryFrom<DismFeatureInfoRaw> for FeatureInfo {
                 .iter()
                 .map(|property| {
                     Ok(CustomProperty {
-                        // SAFETY: DISM-owned property strings remain valid until the allocation guard is dropped.
-                        name: unsafe { addr_of!(property.name).read_unaligned().to_string()? },
-                        // SAFETY: DISM-owned property strings remain valid until the allocation guard is dropped.
-                        value: unsafe { addr_of!(property.value).read_unaligned().to_string()? },
-                        // SAFETY: DISM-owned property strings remain valid until the allocation guard is dropped.
-                        path: unsafe { addr_of!(property.path).read_unaligned().to_string()? }
-                            .into(),
+                        // SAFETY: DISM-owned property strings remain valid until the allocation guard is dropped
+                        name: read_string!(property, name),
+                        value: read_string!(property, value),
+                        path: read_string!(property, path).into(),
                     })
                 })
                 .collect::<Result<Vec<_>>>()?
@@ -936,16 +936,14 @@ impl TryFrom<DismPackageInfoRaw> for PackageInfo {
         } else if custom_property.is_null() {
             return Err(DismError::InvalidDismOutput("package custom properties"));
         } else {
-            // SAFETY: The custom-property array belongs to the DISM-owned package-info allocation.
+            // SAFETY: The custom-property array belongs to the DISM-owned package-info allocation
             unsafe { std::slice::from_raw_parts(custom_property, custom_property_count as usize) }
                 .iter()
                 .map(|e| {
                     Ok(CustomProperty {
-                        // SAFETY: DISM-owned property strings remain valid until the root allocation is freed.
+                        // SAFETY: DISM-owned property strings remain valid until the root allocation is freed
                         name: unsafe { addr_of!(e.name).read_unaligned().to_string()? },
-                        // SAFETY: DISM-owned property strings remain valid until the root allocation is freed.
                         value: unsafe { addr_of!(e.value).read_unaligned().to_string()? },
-                        // SAFETY: DISM-owned property strings remain valid until the root allocation is freed.
                         path: unsafe { addr_of!(e.path).read_unaligned().to_string()? }.into(),
                     })
                 })
@@ -1048,7 +1046,7 @@ impl Drop for DismAllocation {
 type Result<T> = std::result::Result<T, DismError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DismSessionState {
+pub enum SessionState {
     Open,
     Closed,
 }

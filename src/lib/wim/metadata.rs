@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct WimImageMetadata {
+pub struct ImageMetaData {
     #[serde(rename = "@INDEX")]
     pub index: Option<u32>,
     #[serde(rename = "DIRCOUNT")]

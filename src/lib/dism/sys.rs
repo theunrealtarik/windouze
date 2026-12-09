@@ -163,7 +163,7 @@ unsafe extern "system" {
 
     pub(super) fn DismRemovePackage(
         session: u32,
-        identifier: PCWSTR,
+        identifier_literal: PCWSTR,
         package_identifier: DismPackageIdentifier,
         cancel_event: HANDLE,
         progress: DismProgressCallback,

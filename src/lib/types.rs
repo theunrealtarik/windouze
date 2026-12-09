@@ -6,6 +6,8 @@ pub use windows_api::{
     core::{BOOL, HRESULT, HSTRING, PCWSTR, PWSTR},
 };
 
+pub use windows_api::core::GUID;
+
 pub type VOID = c_void;
 
 pub type PVOID = *mut c_void;

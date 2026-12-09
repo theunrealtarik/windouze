@@ -62,9 +62,10 @@ impl DISM {
         &self,
         image_file_path: impl AsRef<Path>,
         mount_path: impl AsRef<Path>,
-        image_index: ImageIndex,
+        image_index: impl Into<ImageIndex>,
         flags: ImageMountFlags,
-    ) -> Result<MountedDismImage<'_>> {
+    ) -> Result<MountedImage<'_>> {
+        let image_index = image_index.into();
         let image_file_path = image_file_path.as_ref().widen_path();
         let mount_path = mount_path.as_ref().to_path_buf();
         let wide_mount_path = mount_path.widen_path();
@@ -83,11 +84,12 @@ impl DISM {
                 std::ptr::null_mut(),
             )
         };
+
         if handle.is_err() {
             return Err(DismError::MountImageFailed(handle));
         }
 
-        Ok(MountedDismImage {
+        Ok(MountedImage {
             runtime: self,
             mount_path,
             mounted: true,
@@ -102,7 +104,7 @@ impl DISM {
         unmount_image_at(mount_path.as_ref(), action)
     }
 
-    pub fn get_mounted_image_info(&self) -> Result<Vec<MountedImage>> {
+    pub fn get_mounted_images(&self) -> Result<Vec<MountedImageInfo>> {
         let mut raw_info = std::ptr::null_mut::<DismMountedImageInfoRaw>();
         let mut raw_count = 0;
 
@@ -128,10 +130,9 @@ impl DISM {
             .map(|e| {
                 let mount_path = read_raw_field!(e, mount_path);
                 let image_path = read_raw_field!(e, image_file_path);
-                Ok(MountedImage {
-                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped.
+                Ok(MountedImageInfo {
+                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped
                     mount_path: PathBuf::from(unsafe { mount_path.to_string()? }),
-                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped.
                     image_path: PathBuf::from(unsafe { image_path.to_string()? }),
                     index: read_raw_field!(e, image_index).into(),
                     mode: MountMode::from(read_raw_field!(e, mount_mode)),
@@ -176,7 +177,7 @@ impl DISM {
     }
 }
 
-impl MountedDismImage<'_> {
+impl MountedImage<'_> {
     pub fn mount_path(&self) -> &Path {
         &self.mount_path
     }
@@ -200,7 +201,7 @@ impl MountedDismImage<'_> {
     }
 }
 
-impl Drop for MountedDismImage<'_> {
+impl Drop for MountedImage<'_> {
     fn drop(&mut self) {
         if self.mounted
             && let Err(error) = unmount_image_at(&self.mount_path, ImageUnmountAction::Discard)
@@ -237,14 +238,14 @@ pub struct DISM {
 }
 
 #[derive(Debug)]
-pub struct MountedDismImage<'runtime> {
+pub struct MountedImage<'runtime> {
     runtime: &'runtime DISM,
     mount_path: PathBuf,
     mounted: bool,
 }
 
 #[derive(Debug)]
-pub struct MountedImage {
+pub struct MountedImageInfo {
     pub mount_path: PathBuf,
     pub image_path: PathBuf,
     pub index: ImageIndex,

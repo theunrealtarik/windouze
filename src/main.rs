@@ -1,61 +1,75 @@
-use std::{io, path::PathBuf};
+use std::path::Path;
 
-use lib::dism::runtime::DISM;
-use lib::dism::runtime::{
-    DismLogLevel::ErrorsWarningsAndInfo, ImageCommitFlags, ImageMountFlags, ImageUnmountAction,
-};
 use lib::types::ImageIndex;
+use lib::wim::{AccessFlags, ExportFlags, Wim, WimCompression};
+
+// Retained for a future mount demo; the current WIM API has no public unmount method.
+#[allow(dead_code)]
+const TESTING_MOUNT_DIR: &str = "Y:\\Code\\windouze\\.lab\\mount";
+const TESTING_RESULT_DIR: &str = "Y:\\Code\\windouze\\.lab\\result";
+const TESTING_IMAGE_PATH: &str = "Y:\\Code\\windouze\\.lab\\extracted\\sources\\install.wim";
+
+// Set to Some(index) to export one image; None keeps the example read-only.
+const EXPORT_IMAGE_INDEX: Option<u32> = Some(6);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args_os().skip(1);
-    let image_path = args.next().map(PathBuf::from).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: windouze <image-file.wim> <empty-mount-directory> [image-index]",
-        )
-    })?;
-    let mount_path = args.next().map(PathBuf::from).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: windouze <image-file.wim> <empty-mount-directory> [image-index]",
-        )
-    })?;
-    let image_index = args
-        .next()
-        .map(|value| value.to_string_lossy().parse::<u32>())
-        .transpose()?
-        .unwrap_or(1);
-    if image_index == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "image index must be greater than zero",
-        )
-        .into());
+    let temp_dir = tempfile::tempdir()?;
+    let wim = Wim::open_file(
+        TESTING_IMAGE_PATH,
+        temp_dir.path(),
+        AccessFlags::GENERIC_READ,
+    )?;
+    let image_count = wim.image_count();
+
+    println!("Image count: {image_count}");
+    match wim.get_boot_index()? {
+        Some(index) => println!("Boot image index: {index}"),
+        None => println!("Boot image index: none"),
     }
 
-    std::fs::create_dir_all(&mount_path)?;
-    let mut mount_contents = std::fs::read_dir(&mount_path)?;
-    if mount_contents.next().transpose()?.is_some() {
-        return Err(
-            io::Error::new(io::ErrorKind::InvalidInput, "mount directory must be empty").into(),
+    for index in 1..=image_count {
+        let image = wim.load_image(index)?;
+        let metadata = image.get_loaded_info()?;
+        let windows = metadata.windows.as_ref();
+        let edition = windows
+            .and_then(|windows| {
+                windows
+                    .edition_id
+                    .as_deref()
+                    .or(windows.product_name.as_deref())
+            })
+            .unwrap_or("<unknown>");
+
+        println!(
+            "Image {index}: name={}, description={}, Windows edition={edition}",
+            metadata.name.as_deref().unwrap_or("<unnamed>"),
+            metadata.description.as_deref().unwrap_or("<none>"),
         );
     }
 
-    let runtime = DISM::initialize(ErrorsWarningsAndInfo, None, None)?;
-    let mut mounted = runtime.mount_image(
-        &image_path,
-        &mount_path,
-        ImageIndex::new(image_index),
-        ImageMountFlags::READ_WRITE,
-    )?;
+    if let Some(index) = EXPORT_IMAGE_INDEX {
+        if index == 0 {
+            return Err("EXPORT_IMAGE_INDEX must be greater than zero".into());
+        }
 
-    {
-        let session = mounted.start_session(None, None)?;
-        session.commit_image(ImageCommitFlags::empty())?;
+        std::fs::create_dir_all(TESTING_RESULT_DIR)?;
+        let destination =
+            Path::new(TESTING_RESULT_DIR).join(format!("install-image-{index}-lzx.wim"));
+        let result = wim.export_image(
+            ImageIndex::new(index),
+            &destination,
+            temp_dir.path(),
+            WimCompression::Lzx,
+            ExportFlags::empty(),
+        )?;
+
+        println!(
+            "Exported source image {} as destination image {} to {}",
+            result.source_index(),
+            result.destination_index(),
+            destination.display(),
+        );
     }
-
-    // The session has already committed; discard on unmount to avoid a second commit.
-    mounted.unmount(ImageUnmountAction::Discard)?;
 
     Ok(())
 }
