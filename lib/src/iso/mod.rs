@@ -55,7 +55,15 @@ pub fn extract(iso: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<(
     let result = (|| {
         let mut image = File::open(iso.as_ref())?;
         let iso_label = format!("{:?}", iso.as_ref());
-        let root = isomage::detect_and_parse_filesystem(&mut image, &iso_label)?;
+        let root = match isomage::udf::parse_udf(&mut image) {
+            Ok(root) => root,
+            Err(_) => {
+                use std::io::{Seek, SeekFrom};
+
+                image.seek(SeekFrom::Start(0))?;
+                isomage::detect_and_parse_filesystem(&mut image, &iso_label)?
+            }
+        };
         let destination = destination
             .to_str()
             .ok_or_else(|| IsoError::NonUtf8ExtractionDestination(destination.to_path_buf()))?;
@@ -126,7 +134,6 @@ fn clear_directory(directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// pack a directory as an iso9660/joliet/udf image using windows imapi2
 /// standard windows bios and uefi boot images are included when present
 #[cfg(windows)]
 pub fn pack(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<(), IsoError> {

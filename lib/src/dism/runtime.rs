@@ -41,9 +41,7 @@ impl DISM {
                     .map_or(PCWSTR::null(), |path| PCWSTR::from_raw(path.as_ptr())),
             )
         };
-        if handle.is_err() {
-            return Err(DismError::InitializeFailed(std::io::Error::last_os_error()));
-        }
+        check_initialization_hresult(handle)?;
 
         Ok(Self { _initialized: () })
     }
@@ -377,6 +375,40 @@ impl<T> Drop for DismArray<T> {
 }
 
 type Result<T> = std::result::Result<T, DismError>;
+
+fn check_initialization_hresult(hresult: HRESULT) -> Result<()> {
+    if hresult.is_err() {
+        Err(DismError::InitializeFailed(hresult))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_initialization_hresult;
+    use crate::{dism::error::DismError, types::HRESULT};
+
+    #[test]
+    fn initialization_accepts_success_hresult() {
+        assert!(check_initialization_hresult(HRESULT(0)).is_ok());
+    }
+
+    #[test]
+    fn initialization_preserves_failure_hresult() {
+        let hresult = HRESULT(0x8007_02E4_u32 as i32);
+        let error = check_initialization_hresult(hresult).unwrap_err();
+
+        assert!(matches!(
+            &error,
+            DismError::InitializeFailed(actual) if *actual == hresult
+        ));
+        assert_eq!(
+            error.to_string(),
+            "failed to initialize DISM with HRESULT 0x800702E4"
+        );
+    }
+}
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

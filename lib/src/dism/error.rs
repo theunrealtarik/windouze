@@ -4,8 +4,8 @@ use crate::types::HRESULT;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DismError {
-    #[error("failed to initialize DISM: {0}")]
-    InitializeFailed(io::Error),
+    #[error("failed to initialize DISM with HRESULT {0}")]
+    InitializeFailed(HRESULT),
     #[error("failed to get mounted image info: {0}")]
     GetMountedImageInfoFailed(HRESULT),
     #[error("failed to convert DISM UTF-16 string")]
