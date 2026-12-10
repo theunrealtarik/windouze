@@ -4,9 +4,8 @@ use windows_api::{
     Win32::{
         Foundation::{HGLOBAL, RPC_E_CHANGED_MODE},
         Storage::Imapi::{
-            BootOptions, EmulationNone, FsiFileSystemISO9660, FsiFileSystemJoliet,
-            FsiFileSystemUDF, FsiFileSystems, IBootOptions, IFileSystemImage, IFileSystemImage2,
-            MsftFileSystemImage, PlatformEFI, PlatformId, PlatformX86,
+            BootOptions, EmulationNone, FsiFileSystemUDF, IBootOptions, IFileSystemImage,
+            IFileSystemImage2, MsftFileSystemImage, PlatformEFI, PlatformId, PlatformX86,
         },
         System::{
             Com::StructuredStorage::CreateStreamOnHGlobal,
@@ -21,7 +20,7 @@ use windows_api::{
     core::{BSTR, Interface},
 };
 
-pub(super) fn write_image(source: &Path, output: &mut File) -> Result<(), IsoError> {
+pub(super) fn write_image(source: &Path, output: &mut impl Write) -> Result<(), IsoError> {
     let _apartment = ComApartment::initialize()?;
 
     // safety: com is initialized on this thread, including an existing compatible apartment
@@ -32,11 +31,14 @@ pub(super) fn write_image(source: &Path, output: &mut File) -> Result<(), IsoErr
         .cast()
         .map_err(|error| imapi_error("IFileSystemImage::cast", error))?;
 
-    // safety: image is a live interface on this thread's com apartment
+    // IMAPI defaults to 332,800 blocks; zero removes the media-size limit.
+    map_imapi("IFileSystemImage::SetFreeMediaBlocks", unsafe {
+        image.SetFreeMediaBlocks(0)
+    })?;
+
+    // UDF supports the multi-gigabyte install.wim; ISO9660 and Joliet do not.
     map_imapi("IFileSystemImage::SetFileSystemsToCreate", unsafe {
-        image.SetFileSystemsToCreate(FsiFileSystems(
-            FsiFileSystemISO9660.0 | FsiFileSystemJoliet.0 | FsiFileSystemUDF.0,
-        ))
+        image.SetFileSystemsToCreate(FsiFileSystemUDF)
     })?;
 
     let mut boot_options = Vec::new();

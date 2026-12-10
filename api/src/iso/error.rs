@@ -19,8 +19,6 @@ pub enum IsoError {
     ExtractionDestinationNotDirectory(PathBuf),
     #[error("ISO extraction destination is not empty: {0}")]
     ExtractionDestinationNotEmpty(PathBuf),
-    #[error("missing ISO output filename in destination: {0}")]
-    MissingOutputFilename(PathBuf),
     #[error("boot image stream accepted {written} of {expected} bytes from {path}")]
     BootImageShortWrite {
         path: PathBuf,
@@ -29,10 +27,6 @@ pub enum IsoError {
     },
     #[error("failed to allocate the IMAPI2 boot options array")]
     BootOptionsAllocationFailed,
-    #[error("destination ISO already exists: {0}")]
-    DestinationExists(PathBuf),
-    #[error("destination is inside the source directory: {0}")]
-    DestinationInsideSource(PathBuf),
     #[error("source is not a directory: {0}")]
     SourceNotDirectory(PathBuf),
     #[error("ISO extraction destination is not valid UTF-8: {0}")]

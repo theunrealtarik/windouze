@@ -3,7 +3,12 @@ name = "app"
 version = "0.0.0"
 edition = "2024"
 
+[lib]
+name = "app"
+path = "./src/lib/mod.rs"
+
 [dependencies]
-lib = { path = "../lib" }
+api = { path = "../api" }
+time = { workspace = true }
+
 tempfile = "3.27.0"
-time = { version = "0.3", features = ["local-offset"] }

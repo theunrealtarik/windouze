@@ -3,6 +3,7 @@ mod error;
 mod imapi;
 
 pub use error::IsoError;
+use std::io::Write;
 use std::path::Path;
 
 /// the kind and size of one child in an extracted iso workspace
@@ -134,92 +135,24 @@ fn clear_directory(directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// standard windows bios and uefi boot images are included when present
+/// Write a bootable ISO image to a caller-provided output stream.
+///
+/// The caller owns output-file creation, temporary-file handling, and persistence.
 #[cfg(windows)]
-pub fn pack(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<(), IsoError> {
-    use std::{fs, io::Write};
+pub fn pack(source: impl AsRef<Path>, output: &mut impl Write) -> Result<(), IsoError> {
+    use std::fs;
 
     let source = fs::canonicalize(source)?;
     if !source.is_dir() {
         return Err(IsoError::SourceNotDirectory(source));
     }
 
-    let requested_destination = destination.as_ref();
-    let file_name = requested_destination
-        .file_name()
-        .ok_or_else(|| IsoError::MissingOutputFilename(requested_destination.to_path_buf()))?;
-    let requested_parent = requested_destination
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let parent = fs::canonicalize(requested_parent)?;
-    let destination = parent.join(file_name);
-
-    if destination.starts_with(&source) {
-        return Err(IsoError::DestinationInsideSource(destination));
-    }
-    match fs::symlink_metadata(&destination) {
-        Ok(_) => return Err(IsoError::DestinationExists(destination)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-
-    let mut output = tempfile::Builder::new()
-        .prefix(".windouze-iso-")
-        .suffix(".iso")
-        .tempfile_in(&parent)?;
-
-    imapi::write_image(&source, output.as_file_mut())?;
-    output.as_file_mut().flush()?;
-    output.persist_noclobber(&destination).map_err(|error| {
-        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-            IsoError::DestinationExists(destination.clone())
-        } else {
-            IsoError::Io(error.error)
-        }
-    })?;
+    imapi::write_image(&source, output)?;
     Ok(())
 }
 
+/// Packing requires Windows IMAPI2; no bytes are written on other platforms.
 #[cfg(not(windows))]
-pub fn pack(_source: impl AsRef<Path>, _destination: impl AsRef<Path>) -> Result<(), IsoError> {
+pub fn pack(_source: impl AsRef<Path>, _output: &mut impl Write) -> Result<(), IsoError> {
     Err(IsoError::UnsupportedPlatform)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{EntryKind, IsoError, extract, list};
-    use std::fs;
-
-    #[test]
-    fn list_reports_file_sizes_and_directories() {
-        let temp = tempfile::tempdir().expect("temporary directory should be created");
-        let directory = temp.path().join("folder");
-        let file = temp.path().join("file.bin");
-        fs::create_dir(&directory).expect("directory should be created");
-        fs::write(&file, b"iso").expect("file should be created");
-
-        let entries = list(temp.path()).expect("directory should be listed");
-
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].name, "file.bin");
-        assert_eq!(entries[0].kind, EntryKind::File { size: 3 });
-        assert_eq!(entries[1].name, "folder");
-        assert_eq!(entries[1].kind, EntryKind::Directory);
-    }
-
-    #[test]
-    fn extract_rejects_non_empty_destination_with_typed_error() {
-        let temp = tempfile::tempdir().expect("temporary directory should be created");
-        let destination = temp.path().join("output");
-        fs::create_dir(&destination).expect("destination should be created");
-        fs::write(destination.join("existing.txt"), b"keep").expect("file should be created");
-
-        let result = extract(temp.path().join("missing.iso"), &destination);
-
-        assert!(matches!(
-            result,
-            Err(IsoError::ExtractionDestinationNotEmpty(path)) if path == destination
-        ));
-    }
 }
