@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "app"
+version = "0.0.0"
+dependencies = [
+ "lib",
+ "tempfile",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -171,6 +179,27 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "lib"
+version = "0.0.0"
+dependencies = [
+ "bitflags",
+ "directories",
+ "getset",
+ "isomage",
+ "num_enum",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
+ "strum",
+ "strum_macros",
+ "tempfile",
+ "thiserror",
+ "time",
+ "windows",
+]
 
 [[package]]
 name = "libc"
@@ -515,27 +544,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "windouze"
-version = "0.0.0"
-dependencies = [
- "bitflags",
- "directories",
- "getset",
- "isomage",
- "num_enum",
- "quick-xml",
- "serde",
- "serde_json",
- "sha2",
- "strum",
- "strum_macros",
- "tempfile",
- "thiserror",
- "time",
- "windows",
-]
 
 [[package]]
 name = "windows"

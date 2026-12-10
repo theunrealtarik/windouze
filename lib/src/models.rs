@@ -11,7 +11,7 @@ impl TweakID {
     }
 }
 
-/// The user's customization intent and the operations associated with it.
+/// the user's customization intent and the operations associated with it
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tweak {
     pub id: TweakID,

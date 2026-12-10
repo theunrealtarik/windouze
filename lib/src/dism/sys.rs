@@ -215,9 +215,9 @@ unsafe extern "system" {
 #[derive(Clone, Copy)]
 pub(super) struct DismPackageRaw {
     pub package_name: PCWSTR,
-    /// DismPackageFeatureState
+    /// dismpackagefeaturestate
     pub package_state: i32,
-    /// DismReleaseType
+    /// dismreleasetype
     pub release_type: i32,
     pub install_time: SystemTimeRaw,
 }
@@ -247,9 +247,9 @@ pub(super) struct DismCustomPropertyRaw {
 #[derive(Clone, Copy)]
 pub(super) struct DismPackageInfoRaw {
     pub package_name: PCWSTR,
-    /// DismPackageFeatureState
+    /// dismpackagefeaturestate
     pub package_state: i32,
-    /// DismReleaseType
+    /// dismreleasetype
     pub release_type: i32,
     pub install_time: SystemTimeRaw,
     pub applicable: BOOL,
@@ -263,9 +263,9 @@ pub(super) struct DismPackageInfoRaw {
     pub last_update_time: SystemTimeRaw,
     pub product_name: PCWSTR,
     pub product_version: PCWSTR,
-    /// DismRestartType
+    /// dismrestarttype
     pub restart_required: i32,
-    /// DismFullyOfflineInstallableType
+    /// dismfullyofflineinstallabletype
     pub fully_offline: i32,
     pub support_information: PCWSTR,
     pub custom_property: *mut DismCustomPropertyRaw,
@@ -278,7 +278,7 @@ pub(super) struct DismPackageInfoRaw {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DismFeatureRaw {
     pub feature_name: PCWSTR,
-    /// DismPackageFeatureState
+    /// dismpackagefeaturestate
     pub state: i32,
 }
 
@@ -298,7 +298,7 @@ pub(super) struct DismFeatureInfoRaw {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DismCapabilityRaw {
     pub name: PCWSTR,
-    /// DismPackageFeatureState
+    /// dismpackagefeaturestate
     pub state: i32,
 }
 
@@ -306,7 +306,7 @@ pub(super) struct DismCapabilityRaw {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DismCapabilityInfoRaw {
     pub name: PCWSTR,
-    /// DismPackageFeatureState
+    /// dismpackagefeaturestate
     pub state: i32,
     pub display_name: PCWSTR,
     pub description: PCWSTR,
@@ -337,7 +337,7 @@ pub(super) struct DismDriverPackageRaw {
     pub class_guid: PCWSTR,
     pub class_description: PCWSTR,
     pub boot_critical: BOOL,
-    /// DismDriverSignature
+    /// dismdriversignature
     pub driver_signature: i32,
     pub provider_name: PCWSTR,
     pub date: SystemTimeRaw,
@@ -356,7 +356,7 @@ pub(super) struct DismLanguageRaw {
 #[repr(C, packed(1))]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DismImageInfoRaw {
-    /// DismImageType
+    /// dismimagetype
     pub image_type: i32,
     pub image_index: u32,
     pub image_name: PCWSTR,
@@ -374,7 +374,7 @@ pub(super) struct DismImageInfoRaw {
     pub build: u32,
     pub sp_build: u32,
     pub sp_level: u32,
-    /// DismImageBootable
+    /// dismimagebootable
     pub bootable: i32,
     pub system_root: PCWSTR,
     pub language: *mut DismLanguageRaw,

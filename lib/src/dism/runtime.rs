@@ -9,7 +9,6 @@ use std::ptr::addr_of;
 
 use windows_api::Win32::Foundation::S_OK;
 
-// dism
 impl Drop for DISM {
     fn drop(&mut self) {
         unsafe {
@@ -30,7 +29,7 @@ impl DISM {
     ) -> Result<Self> {
         let log_file_path = log_file_path.map(|path| path.widen_path());
         let scratch_dir = scratch_dir.map(|path| path.widen_path());
-        // SAFETY: Optional path buffers remain alive for the duration of the call.
+        // safety: optional path buffers remain alive for the duration of the call
         let handle = unsafe {
             DismInitialize(
                 log_level as i32,
@@ -70,7 +69,7 @@ impl DISM {
         let mount_path = mount_path.as_ref().to_path_buf();
         let wide_mount_path = mount_path.widen_path();
 
-        // SAFETY: Both path buffers remain alive for the call; optional event and callback pointers are null.
+        // safety: path buffers stay valid; event and callback pointers are null
         let handle = unsafe {
             DismMountImage(
                 PCWSTR::from_raw(image_file_path.as_ptr()),
@@ -108,7 +107,7 @@ impl DISM {
         let mut raw_info = std::ptr::null_mut::<DismMountedImageInfoRaw>();
         let mut raw_count = 0;
 
-        // SAFETY: Output pointers refer to local variables initialized for the DISM call.
+        // safety: output pointers refer to local variables initialized for the dism call
         let handle = unsafe { DismGetMountedImageInfo(&mut raw_info, &mut raw_count) };
         let _guard = DismArray(raw_info);
 
@@ -123,7 +122,7 @@ impl DISM {
             return Err(DismError::InvalidDismOutput("mounted image array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `raw_count` entries.
+        // safety: dism returned a non-null allocation containing `raw_count` entries
         let entries = unsafe { std::slice::from_raw_parts(raw_info, raw_count as usize) };
         entries
             .iter()
@@ -131,7 +130,7 @@ impl DISM {
                 let mount_path = read_raw_field!(e, mount_path);
                 let image_path = read_raw_field!(e, image_file_path);
                 Ok(MountedImageInfo {
-                    // SAFETY: DISM-owned strings remain valid until the allocation guard is dropped
+                    // safety: dism-owned strings remain valid until the allocation guard is dropped
                     mount_path: PathBuf::from(unsafe { mount_path.to_string()? }),
                     image_path: PathBuf::from(unsafe { image_path.to_string()? }),
                     index: read_raw_field!(e, image_index).into(),
@@ -146,7 +145,7 @@ impl DISM {
         let image_file_path = image_file_path.as_ref().widen_path();
         let mut image_info = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: The input path outlives the call, and output pointers refer to local variables.
+        // safety: the input path outlives the call, and output pointers refer to local variables
         let handle = unsafe {
             DismGetImageInfo(
                 PCWSTR::from_raw(image_file_path.as_ptr()),
@@ -166,11 +165,11 @@ impl DISM {
             return Err(DismError::InvalidDismOutput("image info array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` image-info entries.
+        // safety: dism returned a non-null allocation containing `count` image-info entries
         unsafe { std::slice::from_raw_parts(image_info, count as usize) }
             .iter()
             .map(|raw| {
-                // SAFETY: Each element is initialized DISM-owned memory.
+                // safety: each element is initialized dism-owned memory
                 ImageInfo::try_from(unsafe { std::ptr::read_unaligned(raw) })
             })
             .collect()
@@ -195,7 +194,7 @@ impl MountedImage<'_> {
         if !self.mounted {
             return Err(DismError::ImageAlreadyUnmounted);
         }
-        // A failed call can leave mount state uncertain; do not make Drop retry it.
+        // a failed call can leave mount state uncertain; do not make drop retry it
         self.mounted = false;
         unmount_image_at(&self.mount_path, action)
     }
@@ -216,7 +215,7 @@ impl Drop for MountedImage<'_> {
 
 fn unmount_image_at(mount_path: &Path, action: ImageUnmountAction) -> Result<()> {
     let mount_path = mount_path.widen_path();
-    // SAFETY: The mount-path buffer remains alive for the call; optional event and callback pointers are null.
+    // safety: the mount-path buffer remains alive for the call; optional event and callback pointers are null
     let handle = unsafe {
         DismUnmountImage(
             PCWSTR::from_raw(mount_path.as_ptr()),
@@ -291,11 +290,11 @@ impl TryFrom<DismImageInfoRaw> for ImageInfo {
         } else if language.is_null() {
             return Err(DismError::InvalidDismOutput("image language array"));
         } else {
-            // SAFETY: The language array belongs to the DISM-owned image-info allocation.
+            // safety: the language array belongs to the dism-owned image-info allocation
             unsafe { std::slice::from_raw_parts(language, language_count as usize) }
                 .iter()
                 .map(|language| {
-                    // SAFETY: Each language string remains valid until the caller frees the root allocation.
+                    // safety: each language string remains valid until the caller frees the root allocation
                     unsafe {
                         addr_of!(language.value)
                             .read_unaligned()
@@ -308,7 +307,7 @@ impl TryFrom<DismImageInfoRaw> for ImageInfo {
         let customized_info = if customized_info.is_null() {
             None
         } else {
-            // SAFETY: The optional customized-info record is nested in the DISM-owned image-info allocation.
+            // safety: customized info is part of the dism image-info allocation
             Some(WimCustomizedInfo::try_from(unsafe {
                 customized_info.read_unaligned()
             })?)
@@ -369,7 +368,7 @@ struct DismArray<T>(*mut T);
 impl<T> Drop for DismArray<T> {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: This pointer came from a DISM API output allocation and is freed exactly once.
+            // safety: this pointer came from a dism api output allocation and is freed exactly once
             unsafe {
                 let _ = DismDelete(self.0 as *mut core::ffi::c_void);
             };

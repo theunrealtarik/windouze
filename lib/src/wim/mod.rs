@@ -1,19 +1,27 @@
+mod error;
+mod flags;
+mod metadata;
+mod sys;
+
+pub use error::WimError;
+pub use flags::{
+    AccessFlags, CommitFlags, CreationDisposition, DeleteMountFlags, ExportFlags, MountFlags,
+    WimAttributes, WimFlags,
+};
+
 use getset::Getters;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use super::error::WimError;
-use super::flags::*;
-use super::metadata::*;
-use super::sys::*;
+use metadata::*;
+use sys::*;
 
 use crate::types::*;
 
 type Result<T> = std::result::Result<T, WimError>;
 
-/// Calls a BOOL-returning API; invocation sites must document the call's safety invariants.
 macro_rules! wim_api_err {
     ($api:ident($($arg:expr),* $(,)?)) => {
         if !unsafe { $api($($arg),*).as_bool() } {
@@ -30,7 +38,7 @@ struct WimAllocation(PVOID);
 impl Drop for WimAllocation {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: WIMGetImageInformation allocates this buffer for LocalFree.
+            // safety: wimgetimageinformation allocates this buffer for localfree
             unsafe {
                 let _ = LocalFree(self.0);
             }
@@ -55,7 +63,7 @@ impl Handle {
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        // SAFETY: this RAII wrapper uniquely owns the non-null WIMGAPI handle.
+        // safety: this raii wrapper uniquely owns the non-null wimgapi handle
         let _ = unsafe { WIMCloseHandle(self.raw()) };
     }
 }
@@ -80,8 +88,8 @@ pub struct MountedImage {
     mount_path: PathBuf,
 }
 
-// wim safe implementation
 impl Wim {
+    /// wrap a raw wimgapi handle and associate its scratch directory
     pub fn new(
         raw_handle: PVOID,
         tempdir: Option<impl AsRef<Path>>,
@@ -95,33 +103,38 @@ impl Wim {
         })
     }
 
+    /// return the native pointer for calls that need the wimgapi handle
     pub fn raw(&self) -> PVOID {
         self.handle.get().as_ptr()
     }
 
+    /// return the native wimgapi handle
     pub fn handle(&self) -> WimHandle {
         HANDLE(self.handle.get().as_ptr())
     }
 
     pub fn image_count(&self) -> u32 {
-        // SAFETY: the live WIM handle is owned by self.
+        // safety: the live wim handle is owned by self
         unsafe { WIMGetImageCount(self.handle()) }
     }
 
+    /// read image metadata from a raw wimgapi handle
     pub fn get_raw_wim_info(raw_handle: PVOID) -> Result<WimInfo> {
         let mut buff = WimInfoRaw::default();
         let buff_size = u32::try_from(std::mem::size_of::<WimInfoRaw>())?;
 
-        // SAFETY: raw_handle is a valid WIM handle and buff is writable for buff_size bytes.
+        // safety: raw_handle is a valid wim handle and buff is writable for buff_size bytes
         wim_api_err!(WIMGetAttributes(HANDLE(raw_handle), &mut buff, buff_size));
 
         Ok(WimInfo::from(buff))
     }
 
+    /// read metadata for this wim file
     pub fn get_wim_info(&self) -> Result<WimInfo> {
         Self::get_raw_wim_info(self.raw())
     }
 
+    /// take ownership of a raw wimgapi handle and set its scratch directory
     pub fn from_raw(raw_handle: PVOID, tempdir: impl AsRef<Path>) -> Result<Wim> {
         let handle = Handle::new(HANDLE(raw_handle), "WIMCreateFile")?;
         Self::with_temporary_path(handle, tempdir)
@@ -130,7 +143,7 @@ impl Wim {
     fn with_temporary_path(handle: Handle, tempdir: impl AsRef<Path>) -> Result<Wim> {
         let tempdir = tempdir.as_ref().to_path_buf();
         let wide_tempdir = tempdir.widen_path();
-        // SAFETY: the owned WIM handle is live and wide_tempdir remains alive for the call.
+        // safety: wim and temp path stay valid during the call
         wim_api_err!(WIMSetTemporaryPath(
             handle.raw(),
             PCWSTR(wide_tempdir.as_ptr())
@@ -142,10 +155,12 @@ impl Wim {
         })
     }
 
+    /// wrap an owned handle and set its scratch directory
     pub fn from_handle(handle: Handle, tempdir: impl AsRef<Path>) -> Result<Wim> {
         Self::with_temporary_path(handle, tempdir)
     }
 
+    /// create or open a wim file with the requested access, disposition, and compression
     pub fn create_file(
         wim_file: impl AsRef<Path>,
         tempdir: impl AsRef<Path>,
@@ -157,7 +172,7 @@ impl Wim {
         let wim_path = wim_file.as_ref().to_path_buf();
         let mut path = wim_path.widen_path();
 
-        // SAFETY: path is a writable, NUL-terminated UTF-16 buffer for the duration of the call.
+        // safety: path is a writable, nul-terminated utf-16 buffer for the duration of the call
         let handle = unsafe {
             WIMCreateFile(
                 PWSTR(path.as_mut_ptr()),
@@ -189,6 +204,7 @@ impl Wim {
         }
     }
 
+    /// create a new wim file with the requested access
     pub fn create_with_access(
         wim_file: impl AsRef<Path>,
         tempdir: impl AsRef<Path>,
@@ -203,6 +219,7 @@ impl Wim {
         )
     }
 
+    /// open an existing wim file with the requested access
     pub fn open_file(
         wim_file: impl AsRef<Path>,
         tempdir: impl AsRef<Path>,
@@ -217,7 +234,7 @@ impl Wim {
         )
     }
 
-    /// load image
+    /// load one image by its 1-based index
     pub fn load_image(&self, index: impl Into<ImageIndex>) -> Result<LoadedImage> {
         let index = index.into();
         if !index.is_valid() {
@@ -227,7 +244,7 @@ impl Wim {
             });
         }
 
-        // SAFETY: the source WIM handle is live and index is a 1-based image index.
+        // safety: the source wim handle is live and index is a 1-based image index
         let img_handle = unsafe { WIMLoadImage(self.handle(), index.get()) };
         let img_handle = Handle::new(img_handle, "WIMLoadImage")?;
 
@@ -239,12 +256,14 @@ impl Wim {
         })
     }
 
+    /// load every image in the wim file
     pub fn images(&self) -> Result<Vec<LoadedImage>> {
         (1..=self.image_count())
             .map(|index| self.load_image(index))
             .collect()
     }
 
+    /// reopen an image already mounted at the given path
     pub fn get_mounted_image(
         mount_path: impl AsRef<Path>,
         flags: WimFlags,
@@ -253,7 +272,7 @@ impl Wim {
         let mut wim_handle = HANDLE::default();
         let mut image_handle = HANDLE::default();
 
-        // SAFETY: wide_mount_path is NUL-terminated and both outputs are writable HANDLE slots.
+        // safety: mount path is nul-terminated; both output handles are writable
         if !unsafe {
             WIMGetMountedImageHandle(
                 PCWSTR(wide_mount_path.as_ptr()),
@@ -273,7 +292,7 @@ impl Wim {
         let mut raw_info = WimMountInfoLevel1Raw::default();
         let mut returned_bytes = 0u32;
         let buffer_size = u32::try_from(std::mem::size_of::<WimMountInfoLevel1Raw>())?;
-        // SAFETY: img_handle is live and raw_info/returned_bytes are writable output buffers.
+        // safety: img_handle is live and raw_info/returned_bytes are writable output buffers
         let info_result = unsafe {
             WIMGetMountedImageInfoFromHandle(
                 img_handle.raw(),
@@ -302,6 +321,7 @@ impl Wim {
         Ok(MountedImage::new(loaded_img, mount_path))
     }
 
+    /// return the boot image index, if the wim file has one
     pub fn get_boot_index(&self) -> Result<Option<ImageIndex>> {
         let wim_info = self.get_wim_info()?;
         let count = self.image_count();
@@ -315,14 +335,17 @@ impl Wim {
         }
     }
 
+    /// set the boot image index, or clear it when passed `none`
     pub fn set_boot_index(&self, index: Option<ImageIndex>) -> Result<()> {
         let index = index.map_or(0, |index| index.get());
-        // SAFETY: self owns a live WIM handle; WIMGAPI uses zero for no boot image.
+        // safety: self owns a live wim handle; wimgapi uses zero for no boot image
         wim_api_err!(WIMSetBootImage(self.handle(), index));
         Ok(())
     }
 
-    /// Leaves the new destination without a boot image unless the selected source image is bootable.
+    /// export one image to a new wim file
+    ///
+    /// the destination keeps a boot index only when the selected source image is bootable
     pub fn export_single_image(
         source_wim: impl AsRef<Path>,
         source_temp: impl AsRef<Path>,
@@ -336,6 +359,7 @@ impl Wim {
         source.export_image(index, destination_wim, destination_temp, compression, flags)
     }
 
+    /// export one image from this wim into a new destination file
     pub fn export_image(
         &self,
         index: ImageIndex,
@@ -397,14 +421,16 @@ impl Wim {
         }
     }
 
+    /// delete registered wim image mounts using the supplied flags
     pub fn delete_image_mounts(flags: DeleteMountFlags) -> Result<()> {
-        // SAFETY: delete_flags is a bitmask and does not contain borrowed pointers.
+        // safety: delete_flags is a bitmask and does not contain borrowed pointers
         wim_api_err!(WIMDeleteImageMounts(flags.bits()));
         Ok(())
     }
 }
 
 impl LoadedImage {
+    /// build a loaded image from its owned image and parent wim handles
     pub fn new(img_handle: Handle, wim_handle: Arc<Handle>) -> Self {
         Self {
             img_handle,
@@ -412,19 +438,22 @@ impl LoadedImage {
         }
     }
 
+    /// return the native image pointer
     pub fn raw(&self) -> PVOID {
         self.img_handle.get().as_ptr()
     }
 
+    /// return the native image handle
     pub fn handle(&self) -> ImgHandle {
         HANDLE(self.raw())
     }
 
+    /// read the image's xml metadata
     pub fn get_loaded_info(&self) -> Result<ImageMetaData> {
         let mut buff: PVOID = std::ptr::null_mut();
         let mut buff_size: u32 = 0;
 
-        // SAFETY: self owns a live image handle and both output pointers are writable.
+        // safety: self owns a live image handle and both output pointers are writable
         let succeeded =
             unsafe { WIMGetImageInformation(self.handle(), &mut buff, &mut buff_size) }.as_bool();
         let _allocation = WimAllocation(buff);
@@ -451,7 +480,7 @@ impl LoadedImage {
             });
         }
 
-        // SAFETY: WIMGAPI returned buff_size bytes of aligned UTF-16 data.
+        // safety: wimgapi returned buff_size bytes of aligned utf-16 data
         let units =
             unsafe { std::slice::from_raw_parts(buff.cast::<u16>(), (buff_size / 2) as usize) };
         let xml = String::from_utf16_lossy(units)
@@ -461,8 +490,9 @@ impl LoadedImage {
         Ok(quick_xml::de::from_str::<ImageMetaData>(&xml)?)
     }
 
+    /// copy this image into the destination wim
     pub fn export_to(&self, wim_dest: &Wim, flags: ExportFlags) -> Result<()> {
-        // SAFETY: self and wim_dest each keep their respective handles alive for this call.
+        // safety: self and wim_dest each keep their respective handles alive for this call
         wim_api_err!(WIMExportImage(
             self.handle(),
             wim_dest.handle(),
@@ -471,11 +501,12 @@ impl LoadedImage {
         Ok(())
     }
 
+    /// mount this image at a directory
     pub fn mount(self, path: impl AsRef<Path>, flags: MountFlags) -> Result<MountedImage> {
         let path = path.as_ref().to_path_buf();
         let wide_path = path.widen_path();
 
-        // SAFETY: self owns a live image handle and wide_path is NUL-terminated for this call.
+        // safety: self owns a live image handle and wide_path is nul-terminated for this call
         wim_api_err!(WIMMountImageHandle(
             self.handle(),
             PCWSTR(wide_path.as_ptr()),
@@ -489,7 +520,7 @@ impl LoadedImage {
     }
 
     fn unmount(&self) -> Result<()> {
-        // SAFETY: self owns the live loaded-image handle passed to WIMGAPI.
+        // safety: self owns the live loaded-image handle passed to wimgapi
         wim_api_err!(WIMUnmountImageHandle(self.handle(), 0));
 
         Ok(())
@@ -497,6 +528,7 @@ impl LoadedImage {
 }
 
 impl MountedImage {
+    /// track a loaded image and the directory where it is mounted
     pub fn new(loaded_img: LoadedImage, mount_path: impl AsRef<Path>) -> Self {
         let mount_path = mount_path.as_ref().to_path_buf();
         Self {
@@ -505,6 +537,7 @@ impl MountedImage {
         }
     }
 
+    /// reopen an image already mounted at the given path
     pub fn attach(path: impl AsRef<Path>, flags: MountFlags) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let wide = path.widen_path();
@@ -512,7 +545,7 @@ impl MountedImage {
         let mut wim_handle = HANDLE::default();
         let mut img_handle = HANDLE::default();
 
-        // SAFETY: wide is NUL-terminated and both output HANDLE slots are writable.
+        // safety: wide is nul-terminated and both output handle slots are writable
         if !unsafe {
             WIMGetMountedImageHandle(
                 PCWSTR(wide.as_ptr()),
@@ -535,6 +568,7 @@ impl MountedImage {
         })
     }
 
+    /// commit mount changes and return the new handle when appending an image
     pub fn commit(&self, flags: CommitFlags) -> Result<Option<Handle>> {
         let mut new_handle = HANDLE::default();
         let output = if flags.contains(CommitFlags::APPEND) {
@@ -543,7 +577,7 @@ impl MountedImage {
             std::ptr::null_mut()
         };
 
-        // SAFETY: loaded_img owns the handle and output is null or a writable HANDLE slot.
+        // safety: loaded_img owns the handle and output is null or a writable handle slot
         if !unsafe { WIMCommitImageHandle(self.loaded_img.handle(), flags.bits(), output) }
             .as_bool()
         {

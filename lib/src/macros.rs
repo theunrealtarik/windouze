@@ -1,8 +1,8 @@
-/// Unaligned read of a (likely packed) struct field, without making a reference.
+/// unaligned read of a (likely packed) struct field, without making a reference
 #[macro_export]
 macro_rules! read_field {
     ($raw:expr, $field:ident) => {
-        // SAFETY: `$raw` must point to valid, initialized memory for this field.
+        // safety: `$raw` must point to valid, initialized memory for this field
         unsafe { ::core::ptr::addr_of!($raw.$field).read_unaligned() }
     };
 }
@@ -30,7 +30,7 @@ macro_rules! read_try_into {
 #[macro_export]
 macro_rules! read_raw_field {
     ($raw:ident, $field:ident) => {{
-        // SAFETY: The caller must pass a valid, initialized raw DISM struct.
+        // safety: the caller must pass a valid, initialized raw dism struct
         unsafe { std::ptr::addr_of!($raw.$field).read_unaligned() }
     }};
 }

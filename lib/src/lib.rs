@@ -1,4 +1,5 @@
 pub mod dism;
+pub mod iso;
 pub mod models;
 pub mod wim;
 

@@ -31,7 +31,7 @@ impl<'runtime> DISMSession<'runtime> {
         let system_drive = system_drive.map(|path| path.widen_path());
 
         let mut session = 0u32;
-        // SAFETY: Input path buffers outlive the call, and the output pointer refers to a local variable.
+        // safety: input path buffers outlive the call, and the output pointer refers to a local variable
         let handle = unsafe {
             DismOpenSession(
                 PCWSTR::from_raw(image_path.as_ptr()),
@@ -59,7 +59,7 @@ impl<'runtime> DISMSession<'runtime> {
     pub fn get_package_info(&self, pkg_identifier: PackageIdentifier) -> Result<PackageInfo> {
         let mut package_info: *mut DismPackageInfoRaw = std::ptr::null_mut();
 
-        // SAFETY: Input identifier buffers outlive the call, and the output pointer is local.
+        // safety: input identifier buffers outlive the call, and the output pointer is local
         let handle = unsafe {
             DismGetPackageInfo(
                 self.id,
@@ -84,7 +84,7 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("package info"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing one initialized package-info entry.
+        // safety: dism returned a non-null allocation containing one initialized package-info entry
         PackageInfo::try_from(unsafe { package_info.read_unaligned() })
     }
 
@@ -92,7 +92,7 @@ impl<'runtime> DISMSession<'runtime> {
         let mut packages: *mut DismPackageRaw = std::ptr::null_mut();
         let mut count: u32 = 0;
 
-        // SAFETY: Output pointers refer to local variables initialized for the DISM call.
+        // safety: output pointers refer to local variables initialized for the dism call
         let handle = unsafe { DismGetPackages(self.id, &mut packages, &mut count) };
         let _guard = DismAllocation(packages.cast());
         if handle.is_err() {
@@ -107,7 +107,7 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("package array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` package entries.
+        // safety: dism returned a non-null allocation containing `count` package entries
         let entries = unsafe { std::slice::from_raw_parts(packages, count as usize) };
         let packages = entries
             .iter()
@@ -120,7 +120,7 @@ impl<'runtime> DISMSession<'runtime> {
     pub fn get_features(&self, pkg_identifier: PackageIdentifier) -> Result<Vec<Feature>> {
         let mut features = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: Input strings outlive the call, and output pointers refer to local variables.
+        // safety: input strings outlive the call, and output pointers refer to local variables
         let handle = unsafe {
             DismGetFeatures(
                 self.id,
@@ -148,11 +148,11 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("feature array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` feature entries.
+        // safety: dism returned a non-null allocation containing `count` feature entries
         unsafe { std::slice::from_raw_parts(features, count as usize) }
             .iter()
             .map(|raw| {
-                // SAFETY: Each element is initialized DISM-owned memory; packed fields are copied unaligned.
+                // safety: each element is initialized dism-owned memory; packed fields are copied unaligned
                 Feature::try_from(unsafe { std::ptr::read_unaligned(raw) })
             })
             .collect()
@@ -165,7 +165,7 @@ impl<'runtime> DISMSession<'runtime> {
     ) -> Result<FeatureInfo> {
         let feature_name = HSTRING::from(feature_name);
         let mut feature_info = std::ptr::null_mut();
-        // SAFETY: The input strings outlive the call, and the output pointer refers to a local variable.
+        // safety: the input strings outlive the call, and the output pointer refers to a local variable
         let handle = unsafe {
             DismGetFeatureInfo(
                 self.id,
@@ -189,7 +189,7 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("feature info"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing one initialized feature-info entry.
+        // safety: dism returned a non-null allocation containing one initialized feature-info entry
         FeatureInfo::try_from(unsafe { feature_info.read_unaligned() })
     }
 
@@ -201,7 +201,7 @@ impl<'runtime> DISMSession<'runtime> {
         let feature_name = HSTRING::from(feature_name);
         let mut features = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: The input strings outlive the call, and output pointers refer to local variables.
+        // safety: the input strings outlive the call, and output pointers refer to local variables
         let handle = unsafe {
             DismGetFeatureParent(
                 self.id,
@@ -231,11 +231,11 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("feature parent array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` feature entries.
+        // safety: dism returned a non-null allocation containing `count` feature entries
         unsafe { std::slice::from_raw_parts(features, count as usize) }
             .iter()
             .map(|raw| {
-                // SAFETY: Each element is initialized DISM-owned memory; packed fields are copied unaligned.
+                // safety: each element is initialized dism-owned memory; packed fields are copied unaligned
                 Feature::try_from(unsafe { std::ptr::read_unaligned(raw) })
             })
             .collect()
@@ -249,7 +249,7 @@ impl<'runtime> DISMSession<'runtime> {
     ) -> Result<()> {
         let feature_name = HSTRING::from(feature_name);
         let package_name = package_name.map(HSTRING::from);
-        // SAFETY: Input strings remain alive for the call; optional values are null or valid pointers.
+        // safety: input strings remain alive for the call; optional values are null or valid pointers
         let handle = unsafe {
             DismDisableFeature(
                 self.id,
@@ -289,7 +289,7 @@ impl<'runtime> DISMSession<'runtime> {
             .map(|path| PCWSTR::from_raw(path.as_ptr()))
             .collect::<Vec<_>>();
         let source_path_count = u32::try_from(source_path_pointers.len())?;
-        // SAFETY: Input strings and the source-path array remain alive for the call.
+        // safety: input strings and the source-path array remain alive for the call
         let handle = unsafe {
             DismEnableFeature(
                 self.id,
@@ -324,7 +324,7 @@ impl<'runtime> DISMSession<'runtime> {
     pub fn get_capabilities(&self) -> Result<Vec<Capability>> {
         let mut capabilities = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: Output pointers refer to local variables initialized for the DISM call.
+        // safety: output pointers refer to local variables initialized for the dism call
         let handle = unsafe { DismGetCapabilities(self.id, &mut capabilities, &mut count) };
         let _guard = DismAllocation(capabilities.cast());
 
@@ -338,11 +338,11 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("capability array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` capability entries.
+        // safety: dism returned a non-null allocation containing `count` capability entries
         unsafe { std::slice::from_raw_parts(capabilities, count as usize) }
             .iter()
             .map(|raw| {
-                // SAFETY: Each element is initialized DISM-owned memory.
+                // safety: each element is initialized dism-owned memory
                 Capability::try_from(unsafe { std::ptr::read_unaligned(raw) })
             })
             .collect()
@@ -351,7 +351,7 @@ impl<'runtime> DISMSession<'runtime> {
     pub fn get_capability_info(&self, name: &str) -> Result<CapabilityInfo> {
         let name = HSTRING::from(name);
         let mut info = std::ptr::null_mut();
-        // SAFETY: The input string outlives the call, and the output pointer refers to a local variable.
+        // safety: the input string outlives the call, and the output pointer refers to a local variable
         let handle =
             unsafe { DismGetCapabilityInfo(self.id, PCWSTR::from_raw(name.as_ptr()), &mut info) };
         let _guard = DismAllocation(info.cast());
@@ -364,13 +364,13 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("capability info"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing one initialized capability-info entry.
+        // safety: dism returned a non-null allocation containing one initialized capability-info entry
         CapabilityInfo::try_from(unsafe { info.read_unaligned() })
     }
 
     pub fn remove_capability(&self, name: &str) -> Result<()> {
         let name = HSTRING::from(name);
-        // SAFETY: The input string outlives the call; no optional pointers are supplied.
+        // safety: the input string outlives the call; no optional pointers are supplied
         let handle = unsafe {
             DismRemoveCapability(
                 self.id,
@@ -402,7 +402,7 @@ impl<'runtime> DISMSession<'runtime> {
             .map(|path| PCWSTR::from_raw(path.as_ptr()))
             .collect::<Vec<_>>();
         let source_path_count = u32::try_from(source_path_pointers.len())?;
-        // SAFETY: Input strings and the source-path array remain alive for the call.
+        // safety: input strings and the source-path array remain alive for the call
         let handle = unsafe {
             DismAddCapability(
                 self.id,
@@ -430,7 +430,7 @@ impl<'runtime> DISMSession<'runtime> {
     pub fn get_drivers(&self, all_drivers: bool) -> Result<Vec<DriverPackage>> {
         let mut driver_packages = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: Output pointers refer to local variables initialized for the DISM call.
+        // safety: output pointers refer to local variables initialized for the dism call
         let handle = unsafe {
             DismGetDrivers(
                 self.id,
@@ -453,11 +453,11 @@ impl<'runtime> DISMSession<'runtime> {
             return Err(DismError::InvalidDismOutput("driver package array"));
         }
 
-        // SAFETY: DISM returned a non-null allocation containing `count` driver package entries.
+        // safety: dism returned a non-null allocation containing `count` driver package entries
         unsafe { std::slice::from_raw_parts(driver_packages, count as usize) }
             .iter()
             .map(|raw| {
-                // SAFETY: Each element is initialized DISM-owned memory.
+                // safety: each element is initialized dism-owned memory
                 DriverPackage::try_from(unsafe { std::ptr::read_unaligned(raw) })
             })
             .collect()
@@ -468,7 +468,7 @@ impl<'runtime> DISMSession<'runtime> {
         let mut drivers = std::ptr::null_mut();
         let mut count = 0;
         let mut driver_package = std::ptr::null_mut::<DismDriverPackageRaw>();
-        // SAFETY: The input path outlives the call, and output pointers refer to local variables.
+        // safety: the input path outlives the call, and output pointers refer to local variables
         let handle = unsafe {
             DismGetDriverInfo(
                 self.id,
@@ -493,11 +493,11 @@ impl<'runtime> DISMSession<'runtime> {
         let driver_entries = if count == 0 {
             Vec::new()
         } else {
-            // SAFETY: DISM returned a non-null allocation containing `count` driver entries.
+            // safety: dism returned a non-null allocation containing `count` driver entries
             unsafe { std::slice::from_raw_parts(drivers, count as usize) }
                 .iter()
                 .map(|raw| {
-                    // SAFETY: Each element is initialized DISM-owned memory.
+                    // safety: each element is initialized dism-owned memory
                     Driver::try_from(unsafe { std::ptr::read_unaligned(raw) })
                 })
                 .collect::<Result<Vec<_>>>()?
@@ -506,7 +506,7 @@ impl<'runtime> DISMSession<'runtime> {
         let driver_package = if driver_package.is_null() {
             None
         } else {
-            // SAFETY: DISM returned a non-null allocation containing one driver package entry.
+            // safety: dism returned a non-null allocation containing one driver package entry
             Some(DriverPackage::try_from(unsafe {
                 driver_package.read_unaligned()
             })?)
@@ -520,7 +520,7 @@ impl<'runtime> DISMSession<'runtime> {
 
     pub fn remove_driver(&self, driver_path: &str) -> Result<()> {
         let driver_path = HSTRING::from(driver_path);
-        // SAFETY: The input string outlives the call.
+        // safety: the input string outlives the call
         let handle = unsafe { DismRemoveDriver(self.id, PCWSTR::from_raw(driver_path.as_ptr())) };
         if handle.is_err() {
             return Err(DismError::RemoveDriverFailed(handle));
@@ -530,7 +530,7 @@ impl<'runtime> DISMSession<'runtime> {
 
     pub fn add_driver(&self, driver_path: impl AsRef<Path>, force_unsigned: bool) -> Result<()> {
         let driver_path = driver_path.as_ref().widen_path();
-        // SAFETY: The input path buffer outlives the call.
+        // safety: the input path buffer outlives the call
         let handle = unsafe {
             DismAddDriver(
                 self.id,
@@ -676,7 +676,7 @@ impl Drop for DISMSession<'_> {
 pub struct DISMSession<'runtime> {
     id: u32,
     state: SessionState,
-    // This borrow prevents DISM from being dropped before this session closes.
+    // this borrow prevents dism from being dropped before this session closes
     _runtime: PhantomData<&'runtime DISM>,
 }
 
@@ -797,7 +797,7 @@ impl TryFrom<DismCapabilityRaw> for Capability {
 
     fn try_from(raw: DismCapabilityRaw) -> std::result::Result<Self, Self::Error> {
         Ok(Self {
-            // SAFETY: This string belongs to the DISM allocation guarded by the caller.
+            // safety: this string belongs to the dism allocation guarded by the caller
             name: read_string!(raw, name),
             state: FeatureState::from(read_raw_field!(raw, state)),
         })
@@ -824,7 +824,7 @@ impl TryFrom<DismFeatureRaw> for Feature {
 
     fn try_from(raw: DismFeatureRaw) -> std::result::Result<Self, Self::Error> {
         Ok(Self {
-            // SAFETY: These strings are owned by the DISM allocation guarded by the caller.
+            // safety: these strings are owned by the dism allocation guarded by the caller
             name: read_string!(raw, feature_name),
             state: FeatureState::from(read_field!(raw, state)),
         })
@@ -842,12 +842,12 @@ impl TryFrom<DismFeatureInfoRaw> for FeatureInfo {
         } else if custom_property.is_null() {
             return Err(DismError::InvalidDismOutput("feature custom properties"));
         } else {
-            // SAFETY: DISM returned this custom-property array as part of the owned feature-info allocation.
+            // safety: dism returned this custom-property array as part of the owned feature-info allocation
             unsafe { std::slice::from_raw_parts(custom_property, custom_property_count as usize) }
                 .iter()
                 .map(|property| {
                     Ok(CustomProperty {
-                        // SAFETY: DISM-owned property strings remain valid until the allocation guard is dropped
+                        // safety: dism-owned property strings remain valid until the allocation guard is dropped
                         name: read_string!(property, name),
                         value: read_string!(property, value),
                         path: read_string!(property, path).into(),
@@ -936,12 +936,12 @@ impl TryFrom<DismPackageInfoRaw> for PackageInfo {
         } else if custom_property.is_null() {
             return Err(DismError::InvalidDismOutput("package custom properties"));
         } else {
-            // SAFETY: The custom-property array belongs to the DISM-owned package-info allocation
+            // safety: the custom-property array belongs to the dism-owned package-info allocation
             unsafe { std::slice::from_raw_parts(custom_property, custom_property_count as usize) }
                 .iter()
                 .map(|e| {
                     Ok(CustomProperty {
-                        // SAFETY: DISM-owned property strings remain valid until the root allocation is freed
+                        // safety: dism-owned property strings remain valid until the root allocation is freed
                         name: unsafe { addr_of!(e.name).read_unaligned().to_string()? },
                         value: unsafe { addr_of!(e.value).read_unaligned().to_string()? },
                         path: unsafe { addr_of!(e.path).read_unaligned().to_string()? }.into(),
@@ -957,7 +957,7 @@ impl TryFrom<DismPackageInfoRaw> for PackageInfo {
         } else if feature.is_null() {
             return Err(DismError::InvalidDismOutput("package feature array"));
         } else {
-            // SAFETY: The feature array belongs to the DISM-owned package-info allocation.
+            // safety: the feature array belongs to the dism-owned package-info allocation
             unsafe { std::slice::from_raw_parts(feature, feature_count as usize) }
                 .iter()
                 .map(|e| FeatureState::from(read_raw_field!(e, state)))
@@ -1035,7 +1035,7 @@ struct DismAllocation(*mut c_void);
 impl Drop for DismAllocation {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: The pointer came from a DISM API output allocation and is freed exactly once.
+            // safety: the pointer came from a dism api output allocation and is freed exactly once
             unsafe {
                 let _ = DismDelete(self.0);
             }

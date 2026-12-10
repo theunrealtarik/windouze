@@ -25,7 +25,6 @@ pub enum DismError {
     #[error("I/O error: {0}")]
     IoError(#[from] io::Error),
 
-    // system time conversion errors
     #[error(transparent)]
     SystemTime(#[from] SystemTimeConversionError),
 

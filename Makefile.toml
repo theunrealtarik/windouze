@@ -1,0 +1,10 @@
+[config]
+default_to_workspace = false
+
+[tasks.build]
+command = "cargo"
+args = ["build", "--workspace"]
+
+[tasks.run]
+command = "cargo"
+args = ["run", "--package", "app"]

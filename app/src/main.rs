@@ -3,13 +3,11 @@ use std::path::Path;
 use lib::types::ImageIndex;
 use lib::wim::{AccessFlags, ExportFlags, Wim, WimCompression};
 
-// Retained for a future mount demo; the current WIM API has no public unmount method.
 #[allow(dead_code)]
 const TESTING_MOUNT_DIR: &str = "Y:\\Code\\windouze\\.lab\\mount";
 const TESTING_RESULT_DIR: &str = "Y:\\Code\\windouze\\.lab\\result";
 const TESTING_IMAGE_PATH: &str = "Y:\\Code\\windouze\\.lab\\extracted\\sources\\install.wim";
 
-// Set to Some(index) to export one image; None keeps the example read-only.
 const EXPORT_IMAGE_INDEX: Option<u32> = Some(6);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
