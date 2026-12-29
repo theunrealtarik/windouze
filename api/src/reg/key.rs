@@ -116,6 +116,7 @@ impl RegistryKey<'_> {
         if !self.owned {
             return Ok(());
         }
+
         // SAFETY: this wrapper uniquely owns the key handle.
         check_status("RegCloseKey", unsafe { RegCloseKey(self.handle) })?;
         self.owned = false;
@@ -187,10 +188,12 @@ impl RegistryKey<'_> {
                 if status.0 == 259 {
                     return Ok(names);
                 }
+
                 if status.0 == 234 {
                     capacity = next_capacity(capacity, name_length as usize)?;
                     continue;
                 }
+
                 check_status("RegEnumKeyExW", status)?;
                 name.truncate(name_length as usize);
                 names.push(String::from_utf16(&name)?);
@@ -249,6 +252,7 @@ impl RegistryKey<'_> {
                 data.resize(next_capacity(data.len(), actual_length as usize)?, 0);
                 continue;
             }
+
             check_status("RegQueryValueExW", status)?;
             data.truncate(actual_length as usize);
             return Ok(RegistryValue::from_raw(type_code.0, &data)?.try_into()?);
@@ -318,16 +322,19 @@ impl RegistryKey<'_> {
                 if status.0 == 259 {
                     return Ok(values);
                 }
+
                 if status.0 == 234 {
                     name_capacity = next_capacity(name_capacity, name_length as usize)?;
                     data_capacity = next_capacity(data_capacity, data_length as usize)?;
                     continue;
                 }
+
                 check_status("RegEnumValueW", status)?;
                 if data_length as usize > data.len() {
                     data_capacity = next_capacity(data_capacity, data_length as usize)?;
                     continue;
                 }
+
                 name.truncate(name_length as usize);
                 data.truncate(data_length as usize);
                 let name = String::from_utf16(&name)?;
@@ -405,6 +412,7 @@ impl<'parent> RegistryKey<'parent> {
         if handle.0.is_null() {
             return Err(RegistryError::NullHandle);
         }
+
         Ok(Self {
             handle,
             owned: true,
@@ -417,6 +425,7 @@ pub(super) fn wide(value: &str, context: &'static str) -> Result<Vec<u16>, Regis
     if value.contains('\0') {
         return Err(RegistryError::InvalidName { context });
     }
+
     Ok(value.encode_utf16().chain(std::iter::once(0)).collect())
 }
 
@@ -436,6 +445,7 @@ fn next_capacity(current: usize, required: usize) -> Result<usize, RegistryError
     if next > u32::MAX as usize {
         return Err(RegistryError::ValueTooLarge);
     }
+
     Ok(next)
 }
 

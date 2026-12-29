@@ -136,5 +136,6 @@ fn adjust_token_privileges(
             status.0,
         ));
     }
+
     Ok(())
 }

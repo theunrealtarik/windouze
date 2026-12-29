@@ -116,6 +116,7 @@ impl DISM {
         if raw_count == 0 {
             return Ok(Vec::new());
         }
+
         if raw_info.is_null() {
             return Err(DismError::InvalidDismOutput("mounted image array"));
         }
@@ -156,9 +157,11 @@ impl DISM {
         if handle.is_err() {
             return Err(DismError::GetImageInfoFailed(handle));
         }
+
         if count == 0 {
             return Ok(Vec::new());
         }
+
         if image_info.is_null() {
             return Err(DismError::InvalidDismOutput("image info array"));
         }
@@ -192,6 +195,7 @@ impl MountedImage<'_> {
         if !self.mounted {
             return Err(DismError::ImageAlreadyUnmounted);
         }
+
         // a failed call can leave mount state uncertain; do not make drop retry it
         self.mounted = false;
         unmount_image_at(&self.mount_path, action)

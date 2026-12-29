@@ -80,12 +80,14 @@ pub fn extract(iso: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<(
         } else {
             clear_directory(destination)
         };
+
         if let Err(cleanup) = cleanup {
             return Err(IsoError::CleanupFailed {
                 operation: Box::new(operation),
                 cleanup,
             });
         }
+
         return Err(operation);
     }
 
@@ -111,11 +113,13 @@ fn prepare_extraction_directory(destination: &Path) -> Result<bool, IsoError> {
                     destination.to_path_buf(),
                 ));
             }
+
             if fs::read_dir(destination)?.next().transpose()?.is_some() {
                 return Err(IsoError::ExtractionDestinationNotEmpty(
                     destination.to_path_buf(),
                 ));
             }
+
             Ok(false)
         }
         Err(error) => Err(error.into()),

@@ -108,6 +108,7 @@ impl OfflineHive {
         if !self.loaded {
             return Ok(());
         }
+
         let mount = wide(&self.mount_name, "offline hive mount name")?;
         let mount = pcwstr(&mount);
         // SAFETY: the predefined root is valid and mount is NUL-terminated.
@@ -115,6 +116,7 @@ impl OfflineHive {
         if status.0 != 0 {
             return Err(RegistryError::from_status("RegUnLoadKeyW", status.0));
         }
+
         self.loaded = false;
         Ok(())
     }

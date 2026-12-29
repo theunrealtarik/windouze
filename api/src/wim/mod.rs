@@ -470,6 +470,7 @@ impl LoadedImage {
                 ),
             });
         }
+
         if !buff_size.is_multiple_of(2) {
             return Err(WimError::Api {
                 call: "WIMGetImageInformation",

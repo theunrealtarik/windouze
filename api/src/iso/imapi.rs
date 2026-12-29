@@ -45,6 +45,7 @@ pub(super) fn write_image(source: &Path, output: &mut impl Write) -> Result<(), 
     if let Some(options) = make_boot_options(source, "boot/etfsboot.com", PlatformX86)? {
         boot_options.push(options);
     }
+
     if let Some(options) = make_boot_options(source, "efi/microsoft/boot/efisys.bin", PlatformEFI)?
     {
         boot_options.push(options);
@@ -105,6 +106,7 @@ pub(super) fn write_image(source: &Path, output: &mut impl Write) -> Result<(), 
         if read == 0 {
             break;
         }
+
         output.write_all(&buffer[..read as usize])?;
     }
 
@@ -134,6 +136,7 @@ fn make_boot_options(
         if read == 0 {
             break;
         }
+
         let mut written = 0u32;
         // safety: the input slice remains valid for the requested byte count
         let write_result =
@@ -198,6 +201,7 @@ impl BootOptionsArray {
         if array.is_null() {
             return Err(IsoError::BootOptionsAllocationFailed);
         }
+
         Ok(Self(array))
     }
 }

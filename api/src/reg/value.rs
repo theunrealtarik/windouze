@@ -59,6 +59,7 @@ impl RegistryValue {
                         reason: "multi-string entries cannot be empty or contain NUL",
                     });
                 }
+
                 (7, encode_multi_string(values))
             }
             Self::Qword(value) => (11, value.to_le_bytes().to_vec()),
@@ -186,6 +187,7 @@ fn encode_multi_string(values: &[String]) -> Vec<u8> {
     if values.is_empty() {
         units.push(0);
     }
+
     units.into_iter().flat_map(u16::to_le_bytes).collect()
 }
 
@@ -208,6 +210,7 @@ fn decode_string(type_code: u32, data: &[u8]) -> Result<String, RegistryError> {
     if units.last() == Some(&0) {
         units.pop();
     }
+
     String::from_utf16(&units).map_err(RegistryError::from)
 }
 
@@ -228,6 +231,7 @@ fn decode_multi_string(type_code: u32, data: &[u8]) -> Result<Vec<String>, Regis
             reason: "multi-string data contains an empty entry",
         });
     }
+
     Ok(values)
 }
 
