@@ -1,6 +1,6 @@
 use super::IsoError;
 use std::{fs::File, io::Write, path::Path};
-use windows_api::{
+use windows::{
     Win32::{
         Foundation::{HGLOBAL, RPC_E_CHANGED_MODE},
         Storage::Imapi::{
@@ -177,14 +177,11 @@ fn make_boot_options(
     Ok(Some(options))
 }
 
-fn map_imapi<T>(
-    operation: &'static str,
-    result: windows_api::core::Result<T>,
-) -> Result<T, IsoError> {
+fn map_imapi<T>(operation: &'static str, result: windows::core::Result<T>) -> Result<T, IsoError> {
     result.map_err(|error| imapi_error(operation, error))
 }
 
-fn imapi_error(operation: &'static str, error: windows_api::core::Error) -> IsoError {
+fn imapi_error(operation: &'static str, error: windows::core::Error) -> IsoError {
     IsoError::Imapi {
         operation,
         hresult: error.code().0,
@@ -192,7 +189,7 @@ fn imapi_error(operation: &'static str, error: windows_api::core::Error) -> IsoE
     }
 }
 
-struct BootOptionsArray(*mut windows_api::Win32::System::Com::SAFEARRAY);
+struct BootOptionsArray(*mut windows::Win32::System::Com::SAFEARRAY);
 
 impl BootOptionsArray {
     fn new(length: u32) -> Result<Self, IsoError> {

@@ -1,12 +1,12 @@
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 
-pub use windows_api::{
+pub use windows::{
     Win32::Foundation::HANDLE,
     core::{BOOL, HRESULT, HSTRING, PCWSTR, PWSTR},
 };
 
-pub use windows_api::core::GUID;
+pub use windows::core::GUID;
 
 pub type VOID = c_void;
 

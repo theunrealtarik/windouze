@@ -1,6 +1,7 @@
+pub mod autounattend;
 pub mod dism;
 pub mod iso;
-pub mod models;
+pub mod reg;
 pub mod wim;
 
 pub mod types;

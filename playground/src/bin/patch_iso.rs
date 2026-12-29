@@ -20,7 +20,7 @@ const TESTING_WORKPLACE_PATH: &str = "Y:\\Code\\windouze\\.lab\\workplace";
 const TESTING_IMAGE_INDEX: u32 = 6;
 const TESTING_IMAGE_TITLE: &str = "Windows 11 Pro";
 const DEMO_MARKER_CONTENT: &str = "Windouze ISO processing demo test marker.\nThis confirms the selected Windows image was edited.\n";
-const POST_INSTALL_MARKER_PATH: &str = r"C:\Windows\WindouzeDemo\README.txt";
+const POST_INSTALL_MARKER_PATH: &str = r"C:\\Windows\\WindouzeDemo\\README.txt";
 
 pub struct Workplace {
     root: PathBuf,
@@ -32,7 +32,7 @@ pub struct Workplace {
     result_iso: PathBuf,
 }
 
-pub fn run() -> Result<(), Box<dyn Error>> {
+fn run() -> Result<(), Box<dyn Error>> {
     let workplace = stage("1/8 Create workspace", Workplace::create)?;
     println!("  Workspace: {}", workplace.root.display());
 
@@ -132,7 +132,7 @@ impl Workplace {
                     io::ErrorKind::InvalidInput,
                     format!(
                         "expected a regular install.wim file at {}",
-                        source_wim.display()
+                        source_wim.display(),
                     ),
                 )
                 .into());
@@ -172,7 +172,10 @@ impl Workplace {
             .into());
         }
 
-        println!("  Validated image {TESTING_IMAGE_INDEX}: {TESTING_IMAGE_TITLE}");
+        println!(
+            "  Validated image {TESTING_IMAGE_INDEX}: {}",
+            TESTING_IMAGE_TITLE
+        );
         Ok(wim)
     }
 
@@ -188,7 +191,7 @@ impl Workplace {
         println!(
             "  Exported image to {} as image {}",
             self.selected_wim.display(),
-            destination_index.get()
+            destination_index.get(),
         );
         Ok(destination_index)
     }
@@ -472,5 +475,12 @@ impl fmt::Display for StageError {
 impl Error for StageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(self.source.as_ref())
+    }
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("Error running patch_iso: {error}");
+        std::process::exit(1);
     }
 }

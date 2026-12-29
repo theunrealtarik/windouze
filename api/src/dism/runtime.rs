@@ -7,7 +7,7 @@ use crate::types::*;
 use std::path::{Path, PathBuf};
 use std::ptr::addr_of;
 
-use windows_api::Win32::Foundation::S_OK;
+use windows::Win32::Foundation::S_OK;
 
 impl Drop for DISM {
     fn drop(&mut self) {

@@ -1,0 +1,10 @@
+[package]
+name = "playground"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+api = { path = "../api" }
+time = { workspace = true }
+thiserror = { workspace = true }
+tempfile = "3.0.0"

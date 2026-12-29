@@ -9,6 +9,13 @@ path = "./src/lib/mod.rs"
 
 [dependencies]
 api = { path = "../api" }
+# workspace crates
+thiserror = { workspace = true }
 time = { workspace = true }
+getset = { workspace = true }
+strum_macros = { workspace = true }
+strum = { workspace = true }
 
+# app crates
 tempfile = "3.27.0"
+uuid = "1.29.3"
